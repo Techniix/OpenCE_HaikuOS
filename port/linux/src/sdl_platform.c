@@ -20,6 +20,7 @@ and the debug keyboard that the game's console reads.
 #include "player_link.h"
 #include "xiso.h"
 #include "touch_input.h"
+#include "dualsense.h"
 #include "../game/text_filter.h"
 
 #include <SDL3/SDL.h>
@@ -64,6 +65,9 @@ static unsigned char mouse_buttons_pressed[PLATFORM_MOUSE_BUTTON_COUNT];
 /* the menus' pointer (platform_ui_pointer_set_active), under input_lock */
 static struct platform_ui_pointer ui_pointer;
 static float ui_pointer_wheel;
+#ifndef HALO_WEB
+static int menu_has_direct_touch;
+#endif
 #endif
 static pthread_mutex_t input_lock = PTHREAD_MUTEX_INITIALIZER;
 /* rebinding (platform_binding_capture_begin), under input_lock: waiting for
@@ -1104,6 +1108,34 @@ static SDL_Surface *menu_cursor_picture;
 static SDL_Cursor *menu_cursor;
 static int menu_cursor_height;
 
+#ifdef HALO_WINDOWS
+/* a cursor of the standard sizes (32 or 64 pixels square) the graphics card
+draws itself; with AMD's legacy driver (Radeon HD 5000) one of another size
+did not show at all in fullscreen or borderless, where Windows 10 shows the
+game without the desktop's compositor. So the arrow, at most 64 pixels tall,
+goes in the top left of such a square, transparent around it (the tip, the
+hot spot, stays where it was). */
+#define MENU_CURSOR_HARDWARE_SIZE 64
+
+static SDL_Surface *menu_cursor_hardware_canvas(SDL_Surface *arrow)
+{
+	int side = arrow->w <= 32 && arrow->h <= 32 ? 32 : MENU_CURSOR_HARDWARE_SIZE;
+	SDL_Surface *canvas;
+
+	if (arrow->w > side || arrow->h > side)
+		return arrow;
+	canvas = SDL_CreateSurface(side, side, arrow->format);
+	if (!canvas || !SDL_FillSurfaceRect(canvas, NULL, 0) || !SDL_SetSurfaceBlendMode(arrow, SDL_BLENDMODE_NONE) ||
+		!SDL_BlitSurface(arrow, NULL, canvas, NULL))
+	{
+		SDL_DestroySurface(canvas);
+		return arrow;
+	}
+	SDL_DestroySurface(arrow);
+	return canvas;
+}
+#endif
+
 /* the picture at a height, halved first while it is twice that or more (one
 linear scaling to less than half the size skips pixels) */
 static SDL_Surface *menu_cursor_scale(int height)
@@ -1162,7 +1194,7 @@ points, with the pixels' image as its alternate. Off, the system's pointer
 again. */
 static void menu_cursor_fit(void)
 {
-	int width = 0, height = 0, lines, cursor_height, size = menu_cursor_size();
+	int width = 0, height = 0, lines, cursor_height, size = menu_cursor_size(), arrow_width, arrow_height;
 	float density;
 	SDL_Surface *pixels, *points;
 	SDL_Cursor *cursor = NULL;
@@ -1185,16 +1217,29 @@ static void menu_cursor_fit(void)
 	cursor_height = lines * size / 480;
 	if (cursor_height < 16)
 		cursor_height = 16;
+#ifdef HALO_WINDOWS
+	if (cursor_height > MENU_CURSOR_HARDWARE_SIZE)
+		cursor_height = MENU_CURSOR_HARDWARE_SIZE;
+#endif
 	if (cursor_height == menu_cursor_height)
 		return;
 	menu_cursor_height = cursor_height;
 	density = SDL_GetWindowPixelDensity(platform_window);
 	pixels = menu_cursor_scale(cursor_height);
 	points = density > 1.0f ? menu_cursor_scale((int)(cursor_height / density + 0.5f)) : pixels;
+	/* (the tip by the arrow's own size, before any canvas around it) */
+	arrow_width = points ? points->w : 0;
+	arrow_height = points ? points->h : 0;
+#ifdef HALO_WINDOWS
+	/* (a desktop scaled past 100% has the points' image and the pixels' as
+	its alternate: left as they are) */
+	if (pixels && points == pixels)
+		points = pixels = menu_cursor_hardware_canvas(pixels);
+#endif
 	if (pixels && points && (points == pixels || SDL_AddSurfaceAlternateImage(points, pixels)))
 		cursor = SDL_CreateColorCursor(points,
-			(MENU_CURSOR_TIP * points->w + menu_cursor_picture->w / 2) / menu_cursor_picture->w,
-			(MENU_CURSOR_TIP * points->h + menu_cursor_picture->h / 2) / menu_cursor_picture->h);
+			(MENU_CURSOR_TIP * arrow_width + menu_cursor_picture->w / 2) / menu_cursor_picture->w,
+			(MENU_CURSOR_TIP * arrow_height + menu_cursor_picture->h / 2) / menu_cursor_picture->h);
 	if (cursor && SDL_SetCursor(cursor))
 	{
 		SDL_DestroyCursor(menu_cursor);
@@ -1617,6 +1662,11 @@ static Uint64 platform_ticks_ns(void)
 	return (Uint64)now.tv_sec * 1000000000ull + (Uint64)now.tv_nsec;
 }
 
+/* port/android/guest/runtime/guest_host.h: the frame starts now, after the
+limiter's sleep, which spaces frames interval nanoseconds apart (0: no
+limit), for the performance hint's work and target (host_sdl.c) */
+void host_frame_paced(long long interval);
+
 static void platform_sleep_ns(Uint64 duration)
 {
 	struct timespec request, remaining;
@@ -1680,7 +1730,12 @@ void platform_video_swap(void)
 		interval = refresh_period_ns();
 #endif
 	if (!interval)
+	{
+#ifdef HALO_ANDROID
+		host_frame_paced(0);
+#endif
 		return;
+	}
 #ifdef HALO_ANDROID
 	now = platform_ticks_ns();
 #else
@@ -1697,6 +1752,9 @@ void platform_video_swap(void)
 	}
 	/* (a frame more than an interval late starts the count again) */
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
+#ifdef HALO_ANDROID
+	host_frame_paced((long long)interval);
+#endif
 }
 
 #if !defined(HALO_ANDROID) && !defined(HALO_WEB)
@@ -2607,6 +2665,8 @@ void platform_pump_events(void)
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(event.gdevice.which);
 
+				/* (a DualSense's triggers let go first) */
+				dualsense_removed(gamepad);
 				if (gamepad)
 					SDL_CloseGamepad(gamepad);
 			}
@@ -2631,6 +2691,9 @@ void platform_pump_events(void)
 	}
 #endif
 	pthread_mutex_unlock(&input_lock);
+	/* a DualSense's adaptive triggers, lightbar and player lights: what
+	changed since the last frame (dualsense.c) */
+	dualsense_frame();
 	looked_at_clipboard = TRUE;
 	platform_invite_clipboard(look_at_clipboard);
 }
@@ -2674,6 +2737,21 @@ int platform_binding_capture_poll(int *input)
 	return result;
 }
 
+/* A touch-only player needs the return action even after the controller
+hint has faded. Android and the browser report hardware to the guest. */
+int platform_menu_has_touchscreen(void)
+{
+#ifdef HALO_ANDROID
+	extern int host_touch_devices(void);
+	return host_touch_devices() & 1;
+#elif defined(HALO_WEB)
+	extern int web_has_touchscreen(void);
+	return web_has_touchscreen();
+#else
+	return menu_has_direct_touch;
+#endif
+}
+
 #ifndef HALO_ANDROID
 /* ---------- the menus' pointer */
 
@@ -2703,6 +2781,21 @@ void platform_ui_pointer_set_active(BOOL active)
 	{
 		int width, height;
 
+#ifndef HALO_WEB
+		int count = 0, index;
+		SDL_TouchID *devices = SDL_GetTouchDevices(&count);
+
+		menu_has_direct_touch = FALSE;
+		for (index = 0; devices && index < count; index++)
+		{
+			if (devices[index] != SDL_MOUSE_TOUCHID && SDL_GetTouchDeviceType(devices[index]) == SDL_TOUCH_DEVICE_DIRECT)
+			{
+				menu_has_direct_touch = TRUE;
+				break;
+			}
+		}
+		SDL_free(devices);
+#endif
 		SDL_GetWindowSize(platform_window, &width, &height);
 		SDL_WarpMouseInWindow(platform_window, width * 0.5f, height * 0.5f);
 		pthread_mutex_lock(&input_lock);
@@ -2848,28 +2941,43 @@ void platform_video_window_size(int *width, int *height)
 
 While a name is typed, into the game's own keyboard (Change Name's:
 platform_text_typing) or a menu's text field (the server's name:
-platform_text_field, xinput_sdl.c), SDL's text input runs where the touch
+platform_text_field, xinput_sdl.c), or a chat line begun on the touch
+controls (halo_chat_system_keyboard), SDL's text input runs where the touch
 controls would show (touch_input_screen_buttons), which brings up Android's
 keyboard. What it types arrives as keys, as a Bluetooth or USB keyboard's
 does: SDL's input connection makes a key press of each character from space
 to '~' and of each backspace, and its Enter is the Return key, which ends the
 typing as a keyboard's does. The game's own keyboard still takes taps where
 Android's does not cover it. Android's keyboard goes as the typing ends;
-closed by hand (back), it comes again with the next name begun. (The
-guest's SDL has no atomics: the compiler's.) */
+closed by hand (back), it comes again with the next name begun, and a chat
+line, which has no keyboard of the game's to fall back on, is let go
+(platform_screen_keyboard_lost). (The guest's SDL has no atomics: the
+compiler's.) */
 static int screen_keyboard_wanted;
 static int screen_keyboard_requests;
+/* the request whose keyboard went without the game's asking, or never came
+(no touch controls, or SDL's text input did not start); 0 for none */
+static int screen_keyboard_lost;
 
 /* port/android/guest/runtime/guest_host.h: SDL's text input for the window,
 started as the SDL_TextInputType given (one line, no autocorrection) or
-stopped (-1); whether it runs */
+stopped (-1); whether it runs, and whether it still does */
 int host_sdl_text_input(unsigned int window, int type);
+int host_sdl_text_input_active(unsigned int window);
 
 void platform_screen_keyboard(BOOL show, BOOL password)
 {
 	__atomic_store_n(&screen_keyboard_wanted, !show ? 0 : password ? 2 : 1, __ATOMIC_SEQ_CST);
 	if (show)
 		__atomic_add_fetch(&screen_keyboard_requests, 1, __ATOMIC_SEQ_CST);
+}
+
+/* (the latest request's: one handled before it says nothing of it) */
+BOOL platform_screen_keyboard_lost(void)
+{
+	int requests = __atomic_load_n(&screen_keyboard_requests, __ATOMIC_SEQ_CST);
+
+	return requests != 0 && __atomic_load_n(&screen_keyboard_lost, __ATOMIC_SEQ_CST) == requests;
 }
 
 /* (on the window's thread: platform_pump_events) */
@@ -2889,21 +2997,32 @@ static void screen_keyboard_update(void)
 		return;
 	}
 	if (requests == requests_handled)
+	{
+		/* (closed by hand: SDL stops its text input on back) */
+		if (started && !host_sdl_text_input_active(window))
+		{
+			started = FALSE;
+			__atomic_store_n(&screen_keyboard_lost, requests, __ATOMIC_SEQ_CST);
+		}
 		return;
+	}
 	requests_handled = requests;
 	/* (stopped first: one closed by hand may be held by SDL to be up still,
 	and not shown again) */
 	if (started)
 		host_sdl_text_input(window, -1);
 	started = FALSE;
-	if (!touch_input_screen_buttons())
-		return;
-	platform_log("text field: showing Android's keyboard");
-	/* (a name's as a visible password, for the keyboards' sake: no
-	suggestions, and no words held back while they are put together, so that
-	each key arrives as it is typed; a password's hidden) */
-	started = host_sdl_text_input(window,
-		wanted == 2 ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE) != 0;
+	if (touch_input_screen_buttons())
+	{
+		platform_log("text field: showing Android's keyboard");
+		/* (a name's as a visible password, for the keyboards' sake: no
+		suggestions, and no words held back while they are put together, so
+		that each key arrives as it is typed; a password's hidden) */
+		started = host_sdl_text_input(window,
+			wanted == 2 ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE) != 0;
+	}
+	if (!started)
+		__atomic_store_n(&screen_keyboard_lost, requests, __ATOMIC_SEQ_CST);
 }
 
 #endif

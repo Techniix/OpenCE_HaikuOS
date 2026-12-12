@@ -132,10 +132,10 @@ enum
 	/* the host's text chat settings (network_chat.c): whether its players
 	may chat and send links, to every client, reliably */
 	_distributed_message_chat_config = 89,
-	/* the host's mouse aim assist policy (network_aim_assist.c), to every
+	/* the host's mouse aim assist policy (network_host_policy.c), to every
 	client, reliably, when it is ready and when the policy changes */
 	_distributed_message_aim_assist_policy = 90,
-	/* the host's shield effects (network_shield_effects.c), to every client,
+	/* the host's shield effects (network_host_policy.c), to every client,
 	reliably, when it is ready and when they change */
 	_distributed_message_shield_effects = 91,
 	/* a client's build, as it tells it: its number, configuration, the
@@ -174,7 +174,7 @@ enum
 	/* MCC conversion progress without dispatching incomplete game state. */
 	_distributed_message_mcc_load_progress = 106,
 
-	/* the map's riding choice and the host's riding values (network_riding_map.c), reliably from the host.
+	/* the map's riding choice and the host's riding values (network_host_policy.c), reliably from the host.
 	It must stay dispatched before the MCC-only id filter (network_distributed_handle_message), which drops
 	ids from _distributed_message_mcc_grenades up outside MCC games */
 	_distributed_message_vehicle_riding_map = 107,
@@ -298,6 +298,8 @@ byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 /* whether the player is one of this machine's */
 boolean distributed_player_is_local(long player_index);
+/* whether this tick's host rider pass will attempt the unit's pending prediction */
+boolean distributed_rider_prediction_pending(short player_index, long unit_index);
 /* the player's living unit, or NONE */
 long distributed_living_unit(struct player_datum const *player);
 /* whether the player is one of that client machine's (the host) */
@@ -372,6 +374,14 @@ real distributed_vitality_unpack(word value);
 (machine_index; NONE: the host's own) */
 void distributed_send_notice(char const *text);
 void distributed_send_notice_to_machine(long machine_index, char const *text);
+/* (the host) a player's multi-kill among everyone's chat lines, as the
+announcer names it (game_engine.c): two kills a Double Kill, three a Triple
+Kill, four or more a Killtacular; nothing on a client */
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+/* (the host) a player's kills in a row among everyone's chat lines, as the
+announcer names them: five a Killing Spree, each five more Running Riot;
+nothing on a client */
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* (the host: a dedicated server's ban command) the next ban's reason and end
 (seconds since 1970; 0: for ever), written in its bans.txt line */
 void network_distributed_ban_details(char const *reason, unsigned long until);
@@ -512,6 +522,9 @@ moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance, short kind);
+/* object_set_position, and the object's children moved with it at once */
+void network_objects_set_position(long object_index, real_point3d const *position, real_vector3d const *forward,
+	real_vector3d const *up);
 /* a vehicle's pose the netcode wrote (from before), not its own motion:
 every such write calls it */
 enum network_vehicle_write

@@ -23,6 +23,7 @@ password's command is never logged nor answered with the password.
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "network_chat.h"
+#include "network_coop.h"
 #include "network_distributed.h"
 #include "network_link.h"
 #include "server_director.h"
@@ -733,7 +734,7 @@ static char const *const settable_settings[] =
 {
 	"server.name", "server.max_players", "server.min_players", "server.password", "server.public",
 	"server.rotation_fallback", "server.lobby_seconds", "server.postgame_seconds", "server.empty_seconds",
-	"server.idle_minutes", "server.team_start", "server.team_switch",
+	"server.idle_minutes", "server.team_start", "server.one_team_ends_game", "server.team_switch",
 	"server.team_switch_cooldown_seconds", "server.motd", "server.frame_rate", "server.web_password",
 	"server.web_moderator_password", "server.log_format", "server.log_addresses", "server.status_file",
 	"server.auto_update", "server.coop_difficulty", "server.region", "server.master_publish",
@@ -1191,7 +1192,8 @@ static void send_notice(
 	char notice[NOTICE_SIZE];
 
 	snprintf(notice, sizeof(notice), "%s", text);
-	if (!game_in_progress() || !game_engine_running())
+	/* (a co-op campaign runs without a multiplayer game engine) */
+	if (!game_in_progress() || (!game_engine_running() && !network_coop_active()))
 	{
 		/* (in the lobby the notice reaches no client: said here) */
 		say("(in the lobby: no machine sees a notice until a game runs) %s", notice);

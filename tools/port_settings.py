@@ -59,11 +59,10 @@ SCREENS = {
     "video_settings": {
         "screen": "video_settings_screen",
         "header": ("header_profile_video_settings", f"{PE}/video_settings/header_profile_video_settings"),
-        # a 28px step (the other screens' 30 would take the desktop's ten
-        # rows into the help: Graphics' is 27). each platform packs its own
-        # rows, so a row hidden on this machine does not leave a gap
-        "spacing": 28,
-        # (below the desktop's last row, 353: its two lines clear of the
+        # Fit the desktop's eleven rows above the help and pack each
+        # platform's rows so hidden settings leave no gaps.
+        "spacing": 25,
+        # (below the desktop's last row, 351: its two lines clear of the
         # buttons, 414)
         "help_top": 358, "help_height": 54,
         "platform_places": True,
@@ -101,6 +100,11 @@ SCREENS = {
              "Draw a frame for every display refresh, blending\nbetween the game's 30 ticks a second.", None),
             ("INSTANT AIM:", "display.direct_camera", ON_OFF,
              "In first person, turn the view the moment the\nmouse moves, not up to two ticks later.", "desktop web"),
+            # (switched to on the way back to the main menu, and back from the
+            # Xbox's with Y: port/linux/game/menu_switch.c)
+            ("MAIN MENU:", "display.menus", [("PC", "pc"), ("XBOX", "xbox")],
+             "PC: Custom Edition's. Xbox: the original's, without\nthe server browser, internet play or these settings.",
+             None),
             # (Graphics', with the HUD's rows: Video Setup's own has no room
             # left above its help on the desktop. The game's own counter, main.c's main_framerate_render, which
             # display.show_fps turns on: port/linux/game/frame_rate_display.c)
@@ -124,10 +128,6 @@ SCREENS = {
             ("TEXTURE FILTERING:", "display.anisotropic_filtering",
              [("OFF", "0"), ("2X", "2"), ("4X", "4"), ("8X", "8"), ("16X", "16")],
              "Keep floors and walls sharp at a grazing angle,\nwhich the Xbox did not. Off: as the Xbox.", None),
-            ("SHADOW RESOLUTION:", "display.shadow_resolution",
-             [("128", "128"), ("256", "256"), ("512", "512"), ("1024", "1024")],
-             "The size objects' shadows are drawn at: 128 as on\nthe Xbox; larger for smoother, as soft, edges.",
-             None),
             ("PER-PIXEL LIGHTING:", "display.per_pixel_lighting", ON_OFF,
              "Light models for each pixel, without the facets\nof the Xbox's lighting for each vertex.", None),
             ("OVERSHIELD:", "display.overshield_effect", ON_OFF,
@@ -219,6 +219,10 @@ SCREENS = {
              "Join the game of an invite link copied before\nswitching to the game.", "desktop android"),
             ("CHECK FOR UPDATES:", "update.auto", ON_OFF,
              "Look for a new version when the game starts.", "desktop android"),
+            # (Discord's status, p2p_discord.c: the desktop's alone)
+            ("SHOW SERVER IN DISCORD:", "discord.show_server", ON_OFF,
+             "Show the server you play on, its players and its\ninvite in your Discord status. OFF hides them.",
+             "desktop"),
             ("PLAYER NAMES:", "display.player_names",
              [("ALL", "all"), ("ALLIES", "allies"), ("ENEMIES", "enemies"), ("NONE", "none")],
              "In multiplayer, whose names are drawn above their\nheads.", None),
@@ -260,15 +264,16 @@ SCREENS = {
     },
     "controller_appearance": {
         "screen": "controller_appearance_screen", "spacing": 30,
+        "long_labels": ["adaptive_triggers", "trigger_strength", "lightbar"],
         "header": ("header_profile_controller_setting", f"{PE}/controller_edit/header_profile_controller_setting"),
         "same_place": ["hud_button_style_xbox", "hud_button_style_ps", "hud_button_style_switch", "detected_button_style"],
         "rows": [
-            ("MENU GLYPHS:", "display.menu_button_glyphs", ON_OFF,
-             "Use the selected keyboard/controller style in\nexisting PC-menu face-button legends.", None),
-            ("KEYBOARD GLYPHS:", "display.keyboard_glyphs", ON_OFF,
-             "Opt in to automatic keyboard/mouse keycaps.\nRequires Auto Button Detection.", None),
             ("AUTO BUTTON DETECTION:", "input.auto_button_detection", ON_OFF,
              "Detect controller artwork and, with Keyboard\nGlyphs enabled, follow keyboard/mouse activity.", None),
+            ("KEYBOARD GLYPHS:", "display.keyboard_glyphs", ON_OFF,
+             "Opt in to automatic keyboard/mouse keycaps.\nRequires Auto Button Detection.", None),
+            ("MENU GLYPHS:", "display.menu_button_glyphs", ON_OFF,
+             "Use dark gems for Xbox and PlayStation, gems for\nSwitch, or keycaps for keyboard menu controls.", None),
             ("BUTTON STYLE:", "display.hud_button_style", XBOX_BUTTON_STYLES + PS_BUTTON_STYLES + SWITCH_BUTTON_STYLES + [("KEYBOARD", "keyboard")],
              "Manual style when auto detection is off. Keyboard\nuses current bindings; controllers need High-Res HUD.", None),
             ("BUTTON STYLE:", "display.hud_button_style_xbox", XBOX_BUTTON_STYLES,
@@ -282,6 +287,13 @@ SCREENS = {
             ("BUMPER STYLE:", "display.hud_bumper_style",
              [("ORIGINAL XBOX", "original"), ("MODERN XBOX", "modern")],
              "Original: black/white buttons. Modern: LB/RB.\nKept when automatic detection is on.", None),
+            ("DUALSENSE ADAPTIVE TRIGGERS:", "input.adaptive_triggers", ON_OFF,
+             "Feel weapon, grenade and zoom effects on the\nDualSense triggers.", "desktop"),
+            ("DUALSENSE TRIGGER STRENGTH:", "input.trigger_strength",
+             [("LIGHT", "light"), ("NORMAL", "normal"), ("STRONG", "strong")],
+             "Choose how much resistance you feel when\nadaptive triggers are on.", "desktop"),
+            ("DUALSENSE LIGHTBAR STYLE:", "input.lightbar", [("OFF", "off"), ("PLAYER COLOR", "player_color")],
+             "Use your team or armor color for the lightbar\nand your player number for the player lights.", "desktop"),
         ],
     },
     "controller_remapping": {
@@ -320,20 +332,26 @@ SCREENS["gamepad_setup/dead_zones"] = {
 _video = SCREENS["video_settings"]
 _graphics = {"display.widescreen_loading", "display.show_fps", "display.high_res_hud",
              "display.high_res_text", "display.anti_aliasing",
-             "display.anisotropic_filtering", "display.shadow_resolution", "display.per_pixel_lighting",
+             "display.anisotropic_filtering", "display.per_pixel_lighting",
              "display.model_detail"}
 # (the visual modifiers: a screen of their own, Extra Effects)
 _extra_effects = {"display.shield_glow", "display.shield_glow_intensity",
                   "display.overshield_effect", "display.hdr", "display.hdr_output", "display.hdr_tone_mapping", "display.hdr_paper_white",
                   "display.hdr_peak_brightness"}
 SCREENS["video_settings/graphics"] = {
-    "screen": "graphics_settings_screen", "header": _video["header"], "spacing": 27,
-    "same_place": ["anti_aliasing_android"],
+    "screen": "graphics_settings_screen", "header": _video["header"], "spacing": 28,
+    "platform_places": True, "help_top": 358, "help_height": 54,
     "rows": [row for row in _video["rows"] if row[1] in _graphics],
+    "categories": [
+        ("DYNAMIC LIGHTING:", "video_settings/dynamic_lighting",
+         "Added light from projectiles, weapons and\nenergy shields. Added lights default to off.", "desktop web"),
+        ("SHADOWS:", "video_settings/shadows", "Choose the shadow system and shadow map size."),
+    ],
 }
+_shield_rows = [row for row in _video["rows"] if row[1] in {"display.shield_glow", "display.shield_glow_intensity"}]
 SCREENS["video_settings/extra_effects"] = {
     "screen": "extra_effects_settings_screen", "header": _video["header"], "spacing": 30,
-    "rows": [row for row in _video["rows"] if row[1] in _extra_effects],
+    "rows": [row for row in _video["rows"] if row[1] in _extra_effects and row not in _shield_rows],
     # (shown only with an HDR display: menu_functions.c's
     # hdr_calibration_row_show)
     "categories": [
@@ -357,17 +375,74 @@ SCREENS["video_settings/hdr_calibration"] = {
 }
 _video["rows"] = [row for row in _video["rows"] if row[1] not in _graphics | _extra_effects]
 _video["categories"] = [
-    ("GRAPHICS:", "video_settings/graphics", "The HUD, text, anti-aliasing, shadows,\nlighting and HDR."),
+    ("GRAPHICS:", "video_settings/graphics", "The HUD, model detail, anti-aliasing,\ndynamic lighting and shadows."),
     ("FOV AND VIEWMODELS:", "video_settings/fov_viewmodels",
-     "The field of view and the first-person\nweapon. Their defaults keep the stock view."),
+     "The field of view, the reticle and the\nfirst-person weapon."),
     ("EXTRA EFFECTS:", "video_settings/extra_effects",
      "Visual modifiers the stock game does not\nhave, such as the shield glow."),
+]
+SCREENS["video_settings/shadows"] = {
+    "screen": "shadow_settings_screen", "header": _video["header"], "title": "SHADOWS", "spacing": 30,
+    "inputs": ["port shadow rows"], "help_font": "ui\\small_ui",
+    "rows": [
+        ("SHADOW MODE:", "display.modern_shadows",
+         [("CLASSIC", "off"), ("MODERN HARD", "hard"), ("MODERN SOFT", "soft")],
+         "Choose Classic, Hard or Soft shadows.\nApplies on next map load.", "desktop"),
+        ("SHADOW RESOLUTION:", "display.shadow_resolution",
+         [(str(size), str(size)) for size in (128, 256, 512, 1024, 2048, 4096)],
+         "Shadow map size. For Modern shadows, use 2048 on\nmid-range or faster GPUs and 1024 on lower-end GPUs.", None),
+        ("SUN SHADOWS:", "display.environment_sun", ON_OFF,
+         "Use the outdoor sky light to cast shadows\nwith the selected Modern shadow mode.", "desktop"),
+        ("DISTANT SUN SHADOWS:", "display.environment_distant_sun", ON_OFF,
+         "Extend Sun Shadows into the distance and\ntoward scoped targets. Applies on next map load.", "desktop"),
+        ("SUN COLOUR TINT:", "display.sun_colour_tint", ON_OFF,
+         "On adds the sky's sunlight colour. Off keeps\nthe map's baked lighting and casts sun shadows.", "desktop"),
+        ("SUN SHADOW DETAIL RANGE:", "display.sun_shadow_detail_range",
+         [(str(radius), str(radius)) for radius in (4, 8, 12, 16, 20)],
+         "Near sun shadow range in world units. Distant Sun\nShadows extend coverage. Applies on next map load.", "desktop"),
+        ("NEAR SHADOW FILTER:", "display.near_shadow_filter",
+         [("DEFAULT", "default"), ("CHEAPER", "cheaper")],
+         "Default blends detail. Cheaper saves GPU memory\nwith a sharper transition. Applies on next map load.", "desktop"),
+        ("FIXTURE SHADOWS:", "lighting.fixture_shadows", ON_OFF,
+         "Cast shadows from light fixtures, emissive\nsurfaces and the flashlight beam.", "desktop"),
+        ("FLASHLIGHT BUDGET:", "display.flashlight_extra_slot",
+         [("SHARED", "false"), ("EXTRA SLOT", "true")],
+         "Shared uses one of eight slots while lit.\nExtra allows eight other shadowed lights.", "desktop"),
+    ],
+}
+SCREENS["video_settings/dynamic_lighting"] = {
+    "screen": "dynamic_lighting_settings_screen", "header": _video["header"], "spacing": 26,
+    "help_top": 370, "help_height": 40,
+    "rows": [
+        ("PROJECTILE LIGHTS:", "display.plasma_lighting", ON_OFF,
+         "Plasma, grenades, rockets and flame streams cast\nsoft light on nearby surfaces and models.", None),
+        ("MUZZLE FLASH LIGHTS:", "display.muzzle_lighting", ON_OFF,
+         "Weapon flashes light nearby surfaces, including\nWarthog and Scorpion guns. Stock effects remain.", None),
+        ("WEAPON GLOW:", "lighting.weapon_glow", ON_OFF,
+         "Swords, plasma charge, fuel rods, Needler and AR\nscreens cast light on nearby surfaces.", None),
+        ("SHIELD EMITTERS:", "lighting.shield_emitters", ON_OFF,
+         "Jackal and stationary shields cast light\non nearby surfaces.", None),
+        ("VEHICLE LIGHTS:", "display.vehicle_lighting", ON_OFF,
+         "Engine glow and directional headlights illuminate\nvehicles and nearby surfaces.", None),
+        ("WORLD EMITTERS:", "display.world_lighting", ON_OFF,
+         "Visible powerups and teleporters cast soft light.\nStock effects and gameplay remain unchanged.", None),
+        ("LIGHT OCCLUSION:", "display.plasma_occlusion", ON_OFF,
+         "Block projectile and emitter light behind walls.\nMuzzle and vehicle lights always use blocking.", None),
+    ] + _shield_rows,
+}
+# Android builds omit this renderer. Keep both the entry and its controls
+# unavailable; existing configuration values cannot activate its inert hooks.
+SCREENS["video_settings/dynamic_lighting"]["rows"] = [
+    (*row[:4], row[4] or "desktop web") for row in SCREENS["video_settings/dynamic_lighting"]["rows"]
 ]
 SCREENS["video_settings/fov_viewmodels"] = {
     "screen": "fov_viewmodel_settings_screen", "header": _video["header"], "spacing": 30,
     "rows": [
         ("FOV:", "display.fov", [("DEFAULT", "0")] + [(str(n), str(n)) for n in range(80, 151, 5)],
          "On foot, horizontal at 16:9, in degrees.\nDefault keeps the stock view.", None),
+        ("RETICLE:", "display.reticle_scale",
+         [("MATCH FOV", "0")] + [(f"{n}%", f"{n / 100:g}") for n in range(50, 201, 10)],
+         "The reticle's size, in percent of the stock\nreticle. Match FOV: it follows the view.", None),
         ("VIEWMODEL FOV:", "display.viewmodel_fov", [("DEFAULT", "0")] + [(str(n), str(n)) for n in range(80, 151, 5)],
          "The weapon and hands, horizontal at 16:9.\nDefault keeps the weapon's stock view.", None),
         ("VIEWMODELS:", "display.viewmodel_visible", ON_OFF,
@@ -423,7 +498,7 @@ _network["categories"] = [
     ("MAP SHARING:", "network_setup/map_sharing",
      "Download CE maps or approved MCC packages.\nManage sharing and downloaded MCC copies."),
     ("MULTIPLAYER HUD:", "network_setup/multiplayer_hud",
-     "Players' names above their heads, the\nscoreboard, the text chat and the match clock."),
+     "Players' names above their heads, the\nscoreboard, the text chat, the match clock and\nthe talking timer."),
     ("STREAMER MODE:", "network_setup/streamer_mode",
      "Hide offensive words in names and text from\nother players, maps and mods, as stars."),
     ("SERVER BROWSER:", "network_setup/server_browser",
@@ -449,6 +524,8 @@ SCREENS["network_setup/map_sharing"] = {
         ("UPLOAD LIMIT:", "network.map_seed_upload",
          [(f"{kb} KB/S" if kb < 1024 else f"{kb // 1024} MB/S", str(kb)) for kb in SEED_UPLOADS],
          "The most you send of maps to other players, so\nthat the game keeps the rest of your upload.", None),
+        ("COMPRESS TRANSFERS:", "network.map_share_compress", ON_OFF,
+         "Compress shared CE and MCC map transfers to\nreduce download size and transfer time.", None),
     ],
 }
 SCREENS["network_setup/mcc_downloads"] = {
@@ -531,7 +608,8 @@ SCREENS["network_setup/discord_account"] = {
 # Network Setup's multiplayer HUD: its rows, moved from Network Setup, and the
 # text chat's (port/linux/game/network_chat.c)
 SCREENS["network_setup/multiplayer_hud"] = {
-    "screen": "multiplayer_hud_settings_screen", "header": _network["header"], "spacing": 30,
+    # (27: ten rows, the last clear of the help at 350, as Network Setup's)
+    "screen": "multiplayer_hud_settings_screen", "header": _network["header"], "spacing": 27,
     "rows": _hud_rows + [
         ("TEXT CHAT:", "display.text_chat", [("SHOW", "true"), ("HIDE", "false")],
          "SHOW the text chat, or HIDE it: no lines, and\nits keys and D-pad Up open nothing.", None),
@@ -539,6 +617,14 @@ SCREENS["network_setup/multiplayer_hud"] = {
          "The text chat's colors: COLORS, names in their\nteam's color; WHITE, as Custom Edition.", None),
         ("MATCH TIMER:", "display.match_timer", ON_OFF,
          "Draw a clock at the bottom right in multiplayer,\ncounting up from the start of the game.", None),
+        # (Halo PC's countdown: game_engine.c's
+        # game_engine_update_time_remaining)
+        ("TIME REMAINING:", "display.time_remaining", ON_OFF,
+         "Count down a time limit's end in the HUD's\nmessages, as Halo PC does.", None),
+        ("TALKING TIMER:", "audio.talking_timer", ON_OFF,
+         "Call the game clock aloud in multiplayer: the\nseconds left, a countdown, and each new minute.", None),
+        ("TIMER VOLUME:", "audio.timer_volume", VOLUMES,
+         "The talking timer's voice: 8 plays it as\nrecorded, 10 is 25% louder.", None),
     ],
 }
 
@@ -666,7 +752,8 @@ def _button(name: str, caption: int, handlers: list) -> list:
     return _widget(name, pairs, handlers + ['<on event="left_mouse" run="mouse emit accept event"/>'])
 
 
-def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handlers: list, extra: list) -> list:
+def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handlers: list, extra: list,
+            screen_children=()) -> list:
     """a screen: its header, the list of rows (with the help line as its
     description), and the buttons"""
     base = folder if folder.startswith("main_menu/") else f"{PE}/{folder}"
@@ -677,7 +764,7 @@ def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handler
                       ("bitmap", "bitmaps/gradient")],
                      ['<on event="b" back="true"/>', '<on event="back" back="true"/>',
                       f'<child{attributes([("widget", f"{base}/{header}")])}/>',
-                      f'<child{attributes([("widget", f"{base}/options_menu")])}/>'])
+                      f'<child{attributes([("widget", f"{base}/options_menu")])}/>', *screen_children])
     lines += _widget(f"{base}/{header}", [("controller", 1), ("left", 35), ("top", 11), ("width", 605), ("height", 59),
                                           ("bitmap", header_bitmap)], [])
     lines += _widget(f"{base}/help", [("type", "text"), ("controller", 1), ("left", 68),
@@ -763,14 +850,18 @@ def _setting_screen(folder: str, spec: dict) -> list:
         wide = setting in WIDE_SETTINGS
         bumper_style = setting == "display.hud_bumper_style"
         controller_style = setting.startswith("display.hud_button_style")
+        spinner_x = 240 if controller_style or bumper_style else 286 if wide else 320
+        label_width = 300
+        if key in spec.get("long_labels", ()):
+            label_width, spinner_x = 346, 350
         # Dynamic captions retain their help index without a string list that
         # would overwrite the player number during the engine's text update.
         extra += _widget(row, [("width", 512), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
                                ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF"), ("platform", platform)],
                          [f'<child{attributes([("widget", f"{base}/{key}_label")])}/>',
-                          f'<child{attributes([("widget", f"{base}/{key}_spinner"), ("x", 240 if controller_style or bumper_style else 286 if wide else 320), ("y", 1)])}/>'])
+                          f'<child{attributes([("widget", f"{base}/{key}_spinner"), ("x", spinner_x), ("y", 1)])}/>'])
         extra += _widget(f"{base}/{key}_label",
-                         [("type", "text"), ("controller", 1), ("width", 300), ("height", 22),
+                         [("type", "text"), ("controller", 1), ("width", label_width), ("height", 22),
                           ("string_list", None if controller_style else f"{base}/labels"),
                           ("string_index", index), ("font", "ui\\large_ui"),
                           ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
@@ -800,7 +891,8 @@ def _setting_screen(folder: str, spec: dict) -> list:
             rows.append((row, platform, place + 1 + index))
         extra += _widget(row, [("width", 512), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
                                ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF"), ("platform", platform)],
-                         [f'<on event="a" open="{target}"/>', f'<on event="start" open="{target}"/>',
+                         [f'<on event="a" run="port settings keep" open="{target}"/>',
+                          f'<on event="start" run="port settings keep" open="{target}"/>',
                           '<on event="left_mouse" run="mouse emit accept event"/>',
                           f'<child widget="{base}/{key}_label"/>'])
         extra += _widget(f"{base}/{key}_label",
@@ -974,7 +1066,7 @@ AIM_ASSIST_HELP = [
     "Disable mouse aim assist for mouse/keyboard players.\\nController and touch aim assist are unchanged.",
 ]
 # the host's shield effects, for every player of a network game
-# (network_shield_effects.c): their words, then their helps
+# (network_host_policy.c): their words, then their helps
 SHIELD_EFFECTS = ['STOCK', 'GLOW', 'LIGHT SHOW', 'OVERSHIELD', 'GLOW+OVERSHIELD', 'SHOW+OVERSHIELD',
                   "PLAYERS' OWN"]
 SHIELD_EFFECTS_HELP = [
@@ -1147,6 +1239,12 @@ MAP_KIND_CHOOSER = "main_menu/new_select/list_item_0_map_kind"
 # changes to the PC version's widgets (by our names): attributes set, all
 # their handlers replaced, children added, game data inputs added
 WIDGET_PATCHES = {
+    # The selected row and the preview share screen-space plasma, even when
+    # focus moves to the buttons. The row's plain fill covers the filtered
+    # edge one unit past the ends of its horizontal strokes.
+    "main_menu/new_select/sel_list_desc_bkd": {"set": {"flags": "nifty_fx"}},
+    **{f"main_menu/new_select/list_item_{index}": {"set": {"width": 383, "flags": "nifty_fx"}}
+       for index in range(11)},
     f"{VEHICLE_EDIT}/vehicle_options_menu": {"insert_before": {
         f"{VEHICLE_EDIT}/op_team": [
             f'<child widget="{VEHICLE_EDIT}/op_vehicle_riding" x="54" y="100"/>']}},
@@ -1318,6 +1416,20 @@ WIDGET_PATCHES = {
         f"{MT}/join_game/join_game_button_update": f"{MT}/join_game/join_game_button_refresh",
     }},
 }
+
+# The outer panel supplies the plasma behind these pictures and labels.
+# The inset's translucent bitmap would dim a second rectangle inside it.
+PREVIEW_CONTENT_WIDGETS = (
+    "main_menu/campaign_select/load_level_right_item",
+    "main_menu/gametype_select/gametype_right_item",
+    f"{MT}/mp_map_select/mp_map_right_item",
+    "main_menu/player_profiles_select/player_profile_right_item",
+    f"{PE}/color_edit/color_right_item",
+    "main_menu/solo_level_select/replay_level_right_item",
+)
+for preview in PREVIEW_CONTENT_WIDGETS:
+    WIDGET_PATCHES.setdefault(preview, {}).setdefault("set", {})["bitmap"] = None
+
 
 # frames added after a PC bitmap's (by our names): (the Xbox map's bitmap,
 # its frame, the size drawn at, where in the widget). The profile settings'
@@ -1510,7 +1622,7 @@ def _join_game_extras() -> list:
     """the browser's added titles, Direct Link's clipboard button, the
     password screen, and the browser's words"""
     base = f"{MT}/join_game"
-    lines = _password_screen()
+    lines = _password_screen() + _lan_direct_screen()
     lines += _strings(f"{base}/browser_words", BROWSER_WORDS)
     # (the error panel's words, in a box as the error box: its own text is
     # the game's error messages')
@@ -1520,12 +1632,83 @@ def _join_game_extras() -> list:
                                              ("text_y", 35), ("text_flags", "no_focus_test")], [])
     lines += _header(f"{base}/header_server_browser", f"{base}/header_server_browser")
     lines += _header(f"{base}/header_direct_link", f"{base}/header_direct_link")
+    lines += _strings(f"{base}/direct_button_words", ["PASTE LINK", "CONNECT BY IP"])
     lines += _widget(f"{base}/button_clipboard", [("type", "text"), ("width", 128), ("height", 24),
                                                   ("bitmap", "bitmaps/text_button_background"),
-                                                  ("text", "PASTE LINK"), ("font", "ui\\small_ui"),
+                                                  ("string_list", f"{base}/direct_button_words"), ("font", "ui\\small_ui"),
                                                   ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
                      ['<on event="a" run="direct ip connect go"/>', '<on event="start" run="direct ip connect go"/>',
                       '<on event="left_mouse" run="mouse emit accept event"/>'])
+    return lines
+
+
+LAN_DIRECT_BACKGROUND = "join_game/lan_direct_background"
+LAN_DIRECT_PANEL_WIDTH = 300
+LAN_DIRECT_PANEL_HEIGHT = 160
+
+
+def lan_direct_background_svg() -> str:
+    """The alert box's frame, drawn wide enough for the two stock buttons."""
+    w, h = LAN_DIRECT_PANEL_WIDTH, LAN_DIRECT_PANEL_HEIGHT
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
+  <defs>
+    <linearGradient id="panel" gradientUnits="userSpaceOnUse" x1="0" y1="29" x2="0" y2="131">
+      <stop stop-color="#000"/>
+      <stop stop-color="#0a2446"/>
+      <stop offset="1" stop-color="#050d1c"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="9"
+        fill="url(#panel)" fill-opacity="0.75" stroke="#2896ff" stroke-width="2"/>
+  <path d="M2 28.5H{w - 2}M2 131.5H{w - 2}" stroke="#2896ff" stroke-opacity="0.75"/>
+</svg>
+'''
+
+
+def _lan_direct_screen() -> list:
+    base = f"{MT}/join_game"
+    width, height = LAN_DIRECT_PANEL_WIDTH, LAN_DIRECT_PANEL_HEIGHT
+    lines = [f'<bitmap name="{LAN_DIRECT_BACKGROUND}">',
+             f'<frame png="ce/port/{LAN_DIRECT_BACKGROUND}__0.png" width="{width}" height="{height}"/>', '</bitmap>']
+    lines += _widget(f"{base}/lan_direct_screen", [
+        ("width", 640), ("height", 480), ("flags", "pass_unhandled_to_focused_child"),
+        ("bitmap", "bitmaps/gradient_big"),
+    ], ['<on event="created" run="port lan direct init"/>',
+        '<on event="deleted" run="port lan direct dispose"/>',
+        '<on event="b" back="true"/>', '<on event="back" back="true"/>',
+        f'<child widget="{base}/lan_direct_panel" x="{(640 - width) // 2}" y="{(480 - height) // 2}"/>'])
+    lines += _widget(f"{base}/lan_direct_panel", [
+        ("type", "column_list"), ("width", width), ("height", height),
+        ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"), ("bitmap", LAN_DIRECT_BACKGROUND),
+    ], [f'<child widget="{base}/lan_direct_ip" x="22" y="40"/>',
+        f'<child widget="{base}/lan_direct_buttons" x="14" y="101"/>',
+        f'<child widget="{base}/lan_direct_title" x="22" y="9"/>',
+        f'<child widget="{base}/lan_direct_status" x="22" y="73"/>'])
+    for key, width, height, font, text in (("ip", 256, 28, "large_ui", None),
+                                           ("title", 256, 24, "large_ui", "CONNECT BY IP"),
+                                           ("status", 256, 24, "small_ui", None),
+                                           ("connect", 128, 24, "small_ui", "CONNECT"),
+                                           ("cancel", 128, 24, "small_ui", "CANCEL")):
+        attrs = [("type", "text"), ("width", width), ("height", height), ("font", f"ui\\{font}"),
+                 ("text", text)]
+        # Left-align the address so adding and removing the caret does not move it.
+        attrs += [("text_x", 12)] if key == "ip" else [("align", "center")]
+        events = []
+        if key in ("ip", "connect", "cancel"):
+            action = 'back="true"' if key == "cancel" else 'run="port lan direct submit"'
+            events = [f'<on event="a" {action}/>', f'<on event="start" {action}/>']
+            if key != "ip":
+                events += ['<on event="left_mouse" run="mouse emit accept event"/>']
+            attrs += [("bitmap", "bitmaps/text_button_background" if key != "ip" else "bitmaps/option_bkds_sm"),
+                      ("color", "#FFFFFFFF"), ("text_y", 3)]
+        else:
+            attrs += [("color", "#FF2896FF"), ("text_flags", "no_focus_test")]
+        lines += _widget(f"{base}/lan_direct_{key}", attrs, events)
+    lines += _widget(f"{base}/lan_direct_buttons", [
+        ("type", "column_list"), ("width", 272), ("height", 24),
+        ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
+    ], [f'<child widget="{base}/lan_direct_connect"/>', f'<child widget="{base}/lan_direct_cancel" x="144"/>'])
     return lines
 
 
@@ -1569,9 +1752,7 @@ def _server_settings() -> list:
     whether the server browser lists it (PUBLIC or PRIVATE: an internet
     game's)"""
     base = f"{MT}/server_settings"
-    # (thirteen places: the main rows 22 high and as far apart, as their
-    # spinners and values already are, the help lower and smaller)
-    spec = {"screen": "server_settings_screen", "spacing": 22, "help_top": 366,
+    spec = {"screen": "server_settings_screen", "spacing": 30, "help_top": 366,
             "help_height": 48, "help_font": "ui\\small_ui",
             "header": ("header_server_settings", f"{base}/header_server_settings")}
     rows, extra = [], []
@@ -1708,14 +1889,11 @@ def _server_settings() -> list:
         # server_settings_update)
         "Listed for everyone through the brokers, and on\\nthe master servers with your publisher key.",
     ])
-    # (the main rows 22 high, their containers only: their spinners and
-    # values are 22 or less already, and the other screens' rows stay 28)
-    main_rows = {row for row, *_ in rows}
-    extra = [line.replace('height="28"', 'height="22"', 1)
-             if any(line.startswith(f'\t<widget name="{row}" ') for row in main_rows) else line
-             for line in extra]
     lines = _screen(base, spec, rows, ["server settings update"],
-                    ['<on event="created" run="server settings init"/>'], extra)
+                    ['<on event="created" run="server settings init"/>'], extra, screen_children=[
+                        '<child widget="main_menu/new_select/scroll_up_arrow" x="572" y="79"/>',
+                        '<child widget="main_menu/new_select/scroll_down_arrow" x="572" y="321"/>',
+                    ])
     # (co-op's options' screens, and map sharing's)
     for key, title, _, screen_rows in [*COOP_SETUP_SCREENS, MAP_SHARE_SETUP]:
         lines += _setup_option_screen(f"{base}/{key}", key, screen_rows, fit=True)
@@ -1757,8 +1935,8 @@ COOP_SETUP_SCREENS = [
             "Pickups are as the campaign has them.",
         ]),
         ("coop_extra_vehicles", "EXTRA VEHICLES:", ["PER PLAYER", "STATIC MULTIPLIER", "NONE"], [
-            "Vehicles respawn after being driven a short distance\\nbased on the number of players: by two thirds the value of\\n'Per Player' for each player past the first.",
-            "Vehicles respawn after being driven a short distance,\\nwith extra copies equal to ('Multiplier' - 1) * 2/3,\\nrounded down, however many players there are.",
+            "Vehicles respawn after a short drive. Each player past the first\\nadds two thirds of the 'Per Player' amount in extra vehicles.",
+            "After a short drive, vehicles respawn with ('Multiplier' - 1) * 2/3\\nextra copies, rounded down, regardless of player count.",
             "Vehicles are as the campaign has them.",
         ]),
         ("coop_enemies_multiplier", "MULTIPLIER:", [f"{value}X" for value in COOP_ENEMIES_MULTIPLIERS],
@@ -1777,7 +1955,7 @@ COOP_SETUP_SCREENS = [
             "Players can not hurt their AI allies, so that no\\none can kill Keyes or the Marines a level needs.",
         ]),
         ("coop_team_wipe", "TEAM WIPE:", ["AUTO", "REVERT CHECKPOINT", "RESPAWN ONLY"], [
-            "Private games revert the checkpoint; public games\\nonly respawn. A changed team or missing save\\nalways uses respawn only.",
+            "Private games revert the checkpoint; public games only respawn.\\nA changed team or missing save always uses respawn only.",
             "Revert the checkpoint after everyone dies. A changed\\nteam or missing save uses respawn only.",
             "Respawn at checkpoint positions after everyone dies.\\nThe world keeps its progress.",
         ]),
@@ -1817,21 +1995,25 @@ def _setup_option_screen(base: str, key: str, rows: list, fit: bool = False) -> 
     "port setup options init" and "port setup options save", OK), each
     choice's help shown as the gametype's are ("game settings lists text
     update": the help strings, each spinner's choices' in turn)"""
+    # Ten co-op rows can be visible together. Leave the full 28-unit frame on each
+    # row and fit two lines of help above the button bar.
+    coop = key == "coop_options"
+    help_top = 356 if coop else 341
     lines = _widget(f"{base}/{key}_screen", [("width", 640), ("height", 480),
                                             ("flags", "pass_unhandled_to_focused_child"),
                                             ("bitmap", "bitmaps/gradient")],
                     [f'<child widget="{base}/header_{key}"/>', f'<child widget="{base}/{key}_menu"/>'])
     lines += _header(f"{base}/header_{key}", f"{base}/header_{key}")
-    lines += _widget(f"{base}/{key}_help", [("type", "text"), ("controller", 1), ("left", 68), ("top", 341),
-                                           ("width", 482), ("height", 79), ("string_list", f"{base}/cap_{key}"),
-                                           ("font", "ui\\large_ui"), ("color", "#FFFFFFFF")], [])
+    lines += _widget(f"{base}/{key}_help", [("type", "text"), ("controller", 1), ("left", 68), ("top", help_top),
+                                           ("width", 482), ("height", 414 - help_top if coop else 79), ("string_list", f"{base}/cap_{key}"),
+                                           ("font", "ui\\small_ui" if coop else "ui\\large_ui"), ("color", "#FFFFFFFF")], [])
     children = ['<data input="game settings lists text update"/>',
                 '<on event="created" run="port setup options init"/>']
-    # (30 apart; with fit, closer for more rows than eight, the last clear of the help at 341
+    # (30 apart; with fit, closer for longer lists, the last clear of the help
     # and the rows no taller than their spacing: Server Setup's, whose rows are all shown, as
     # OpenCE Options' are not)
     places = len([row_key for row_key, *_ in rows if row_key not in SETUP_OPTION_SAME_PLACE])
-    spacing = min(30, (341 - 1 - 73 - 28) // max(1, places - 1)) if fit else 30
+    spacing = min(30, (help_top - 1 - 73 - 28) // max(1, places - 1)) if fit else 30
     place = -1
     for row_key, *_ in rows:
         if row_key not in SETUP_OPTION_SAME_PLACE:
@@ -1939,8 +2121,7 @@ def _lobby() -> list:
                      ['<child widget="main_menu/current_profile_name"/>',
                       f'<child widget="{base}/lobby_right_item" x="22" y="2"/>'])
     lines += _widget(f"{base}/lobby_right_item", [("controller", 1), ("left", 406), ("top", 75), ("width", 162),
-                                                  ("height", 326),
-                                                  ("bitmap", "bitmaps/spinner_list_3_wide_item_background")],
+                                                  ("height", 326)],
                      # (a campaign level's picture and name in place of the
                      # map's, for network co-op: menu_functions.c's
                      # lobby_map_show)
@@ -2126,10 +2307,11 @@ def _join4(base: str) -> list:
                      f'<child widget="{base}/join4_hint" x="30" y="419"/>'])
     # (a quarter for a controller not playing: "Press A to Join"; the screen
     # sends a player's quarter "black" (their profile) and the quarter of the
-    # controller whose START opened it "white" (its spinner): join4_open)
+    # controller whose START opened it "white" (its spinner): join4_open. Each
+    # quarter has the Xbox's plasma behind it, nifty_fx, as its own do)
     lines += _widget(f"{base}/join4_qtr_join",
                      [("width", 255), ("height", 165), ("bitmap", "ui\\shell\\bitmaps\\split_screen_bkd"),
-                      ("flags", "pass_unhandled_to_focused_child")],
+                      ("flags", "pass_unhandled_to_focused_child nifty_fx")],
                      [f'<on event="black" run="port join4 playing" replace="{base}/join4_qtr_playing"/>',
                       f'<on event="white" run="port join4 opener" replace="{base}/join4_qtr_select"/>',
                       f'<on event="a" run="port join4 join" replace="{base}/join4_qtr_select"/>',
@@ -2140,7 +2322,7 @@ def _join4(base: str) -> list:
                       f'<child widget="{connected}press_start_to_join_controller"/>'])
     lines += _widget(f"{base}/join4_qtr_select",
                      [("width", 254), ("height", 164), ("bitmap", f"{xbox}4way_profile_border"),
-                      ("flags", "pass_unhandled_to_focused_child")],
+                      ("flags", "pass_unhandled_to_focused_child nifty_fx")],
                      ['<on event="created" run="port join4 choosing"/>',
                       f'<on event="a" run="port join4 select" replace="{base}/join4_qtr_ready"/>',
                       f'<on event="start" run="port join4 select" replace="{base}/join4_qtr_ready"/>',
@@ -2153,7 +2335,8 @@ def _join4(base: str) -> list:
                 f'<child widget="{xbox}qtr_screen_profile_selected_text"/>',
                 f'<child widget="{xbox}qtr_screen_profile_selected_name"/>']
     lines += _widget(f"{base}/join4_qtr_ready",
-                     [("width", 254), ("height", 164), ("bitmap", f"{xbox}4way_profile_border")],
+                     [("width", 254), ("height", 164), ("bitmap", f"{xbox}4way_profile_border"),
+                      ("flags", "nifty_fx")],
                      ['<on event="created" run="port join4 ready"/>',
                       '<on event="a" run="port join4 done" back="true"/>',
                       '<on event="start" run="port join4 done" back="true"/>',
@@ -2162,7 +2345,8 @@ def _join4(base: str) -> list:
                       *selected])
     # (a player in the game already)
     lines += _widget(f"{base}/join4_qtr_playing",
-                     [("width", 254), ("height", 164), ("bitmap", f"{xbox}4way_profile_border")],
+                     [("width", 254), ("height", 164), ("bitmap", f"{xbox}4way_profile_border"),
+                      ("flags", "nifty_fx")],
                      ['<on event="a" run="port join4 done" back="true"/>',
                       '<on event="start" run="port join4 done" back="true"/>',
                       '<on event="b"/>', '<on event="back"/>',
@@ -2410,6 +2594,7 @@ def multiplayer_files() -> dict:
         OPENCE_EDIT.replace("/", ".") + ".port.xml": head + _opence_options() + ["</menus>", ""],
         MODS.replace("/", ".") + ".xml": [head[0], "<!-- The port's Mods screen, in the PC version's style "
                                           "(tools/port_settings.py) -->", head[2]] + _mods() + ["</menus>", ""],
+        "pause.choose_team.xml": head + _pause_team() + ["</menus>", ""],
     }
 
 
@@ -2716,4 +2901,53 @@ def _mcc_downloads() -> list:
                          *label, ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("align", "center")],
                          [f'<on event="a" {action}/>', f'<on event="start" {action}/>',
                           '<on event="left_mouse" run="mouse emit accept event"/>'])
+    return lines
+
+def _pause_team() -> list:
+    """the choose team screen of the in-game pause menu, laid out as the main pause
+    screen is (values read from its dump): the port's box (the teambox pictures,
+    tools/ce_menus.py's pause_art), a list of the map's own menu_bkds buttons, and the
+    map's button_key_sm prompts in the box's footer. To line it up, change only the numbers."""
+    base = "pause/choose_team"
+    box_width = 226            # the stock box's width
+    box_height = pause_box_height(2)
+    box_x = (640 - box_width) // 2
+    centred = (480 - box_height) // 2
+    box_y = centred + 19       # bigger moves the box down
+    button_width = 202
+    button_height = 27
+    button_x = box_x + 8       # the stock list is 8 in from the box
+    button_top = centred + 30  # bigger moves all three buttons down
+    pitch = 35                 # the distance between buttons
+    key_x = box_x + 25         # the prompts, as the stock screen has them
+    key_y = centred + box_height - 21   # the prompts; bigger moves them down
+    buttons = [("blue", "BLUE TEAM", ['<on event="a" run="port team blue" close="all"/>',
+                                      '<on event="start" run="port team blue" close="all"/>']),
+               ("red", "RED TEAM", ['<on event="a" run="port team red" close="all"/>',
+                                    '<on event="start" run="port team red" close="all"/>']),
+               ("back", "BACK", ['<on event="a" back="true"/>', '<on event="start" back="true"/>'])]
+
+    lines = _widget(f"{base}/choose_team_screen",
+                    [("controller", 1), ("width", 640), ("height", 480),
+                     ("flags", "pass_unhandled_to_focused_child")],
+                    ['<on event="b" back="true"/>', '<on event="back" back="true"/>',
+                     f'<child widget="{base}/box_left" x="{box_x}" y="{box_y}"/>',
+                     f'<child widget="{base}/box_center" x="{box_x + 16}" y="{box_y}"/>',
+                     f'<child widget="{base}/box_right" x="{box_x + box_width - 16}" y="{box_y}"/>',
+                     f'<child widget="{base}/team_list"/>',
+                     f'<child widget="ui\\shell\\main_menu\\button_key_sm" x="{key_x}" y="{key_y}"/>'])
+    for piece, width in (("left", 16), ("center", box_width - 32), ("right", 16)):
+        lines += _widget(f"{base}/box_{piece}",
+                         [("width", width), ("height", box_height), ("bitmap", f"pause/teambox_{piece}")], [])
+    lines += _widget(f"{base}/team_list",
+                     [("type", "column_list"), ("width", 640), ("height", 480),
+                      ("flags", "pass_unhandled_to_focused_child up_down_tabs_children")],
+                     [f'<child widget="{base}/button_{key}" x="{button_x}" y="{button_top + index * pitch}"/>'
+                      for index, (key, _, _) in enumerate(buttons)])
+    for key, text, handlers in buttons:
+        lines += _widget(f"{base}/button_{key}",
+                         [("type", "text"), ("width", button_width), ("height", button_height),
+                          ("bitmap", "ui\\shell\\bitmaps\\menu_bkds"), ("text", text), ("font", "ui\\large_ui"),
+                          ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 4)],
+                         handlers + ['<on event="left_mouse" run="mouse emit accept event"/>'])
     return lines

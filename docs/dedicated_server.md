@@ -121,8 +121,16 @@ One line per event, for the operator and the panel:
 ```
 2026-10-19T18:03:11Z INFO server: ready (tunnel 2302/udp, web 127.0.0.1:8080, listing public)
 2026-10-19T18:03:40Z INFO player: Milenko joined (slot 0, machine 1)
+2026-10-19T18:03:58Z INFO game: Milenko (machine 1) loaded the map in 4.2 s, the last
+2026-10-19T18:03:58Z INFO game: the machines' loading took 4.2 s (the slowest: Milenko)
 2026-10-19T18:04:02Z INFO game: started: CTF on bloodgulch, 2 players
 ```
+
+As a game starts, each machine's time to load its map is said, from the
+start sent to the machines, then the whole wait and its slowest machine (the
+server itself when it took longest); a
+machine still loading 60 seconds after the first finished is left out of the
+game, with a warning.
 
 The fields are the time (UTC), the level (`INFO`, `WARN`, `ERROR`), the
 category (`server`, `lobby`, `game`, `player`, `chat`, `moderation`, `net`,
@@ -248,7 +256,8 @@ these settings, which `sv_settings` and `GET /api/settings` list:
 `server.name`, `server.max_players`, `server.min_players`,
 `server.password`, `server.public`, `server.rotation_fallback`,
 `server.lobby_seconds`, `server.postgame_seconds`, `server.empty_seconds`,
-`server.idle_minutes`, `server.team_start`, `server.team_switch`,
+`server.idle_minutes`, `server.team_start`, `server.one_team_ends_game`,
+`server.team_switch`,
 `server.team_switch_cooldown_seconds`, `server.motd`,
 `server.frame_rate`, `server.web_password`,
 `server.web_moderator_password`, `server.log_format`,
@@ -384,7 +393,8 @@ part of the level) switches only once more than half of the living players
 who are not away stand in zones to the same part (`server.coop_bsp_switch`
 `majority`, the default; `anyone`: the first player in one). The others see
 "Waiting for N more players to cross"; a mission script's switch is not
-held. After a switch the zones wait `server.coop_bsp_switch_cooldown_seconds`
+held, except one back while players still stand in the volume a script
+switched it for (`port/linux/NETCODE.md`). After a switch the zones wait `server.coop_bsp_switch_cooldown_seconds`
 (15) before another, the players told when they open; each switch is told
 to everyone, logged and a `coop_bsp_switch` event names who crossed.
 
@@ -842,7 +852,7 @@ Every event has `seq` (rising, never reused while the server runs; a
 | `score` | `map, gametype, variant, teams, team_scores[]` (team games), `players[]` (once a second at most, on a change) |
 | `kick`, `ban`, `unban`, `mute`, `unmute` | `name, by, reason?, until?` |
 | `speed_hack` | `machine, names, rate, ahead_ticks, action` (`kicked`, or `unverified`: its datagrams alone said so, and it stays) |
-| `map_share` | `machine, map, state` (`asked`, `downloading` at each tenth, `downloaded` or `failed` once for each request), `progress` (0 to 100: a percentage already) |
+| `map_share` | `machine, map, state` (`asked`, `downloading` at each tenth, `downloaded` or `failed` once for each request), `progress` (0 to 100: a percentage already). An MCC package's download (`map` is its `mcc_maps\…` level) has `downloading` when its first bytes go and at each tenth of its files' bytes sent or already on the joiner's machine, then `downloaded` once the joiner has checked and installed it; it has no `asked` or `failed` |
 | `warning` | `text` (a newer release, with `server.auto_update`) |
 | `reloaded` | `rotation_changed, rejected[]` (`{"entry","reason"}` of each entry left out) |
 | `master` | `url, listed, probe, code, message` |
@@ -890,7 +900,8 @@ a rotation that long is saved whole and read back after a restart.
   `maps/<name>.map`, else a Custom Edition map of `custom_maps`),
   `custom_maps\<name>` (a Custom Edition map; `/` is taken for `\`), or a
   level's path (`levels\test\bloodgulch\bloodgulch`). A campaign level is
-  played as co-op only: `<level>:coop`, at `server.coop_difficulty`.
+  played as co-op only: `<level>:coop`, at `server.coop_difficulty`, or
+  at its own with `+difficulty=easy` (`normal`, `hard`, `impossible`).
 - The gametype (`slayer` when there is none) is a built-in's name
   (`slayer`, `team_slayer`, `slayer_pro`, `elimination`, `phantoms`,
   `endurance`, `rockets`, `snipers`, `stalker`, `ctf`, `ironctf`,
@@ -938,6 +949,13 @@ teams instead (if it has one); it is checked when the lobby opens and
 again when its countdown would begin. With no entry left, the server
 stops with exit code 3 (2 when no rotation map is there), or plays
 `bloodgulch:slayer` with `server.rotation_fallback`.
+
+A team game goes on while only one team's players are in it: one that
+starts while the other team's players still load the map, or that they
+leave. It ends at its score or time limit, or when a team's players are
+all out of lives. `server.one_team_ends_game = true` ends it as soon as
+only one team's players are in it, as the Xbox game's does (and a game a
+player hosts, by `network.one_team_ends_game`).
 
 ## Gametype files
 

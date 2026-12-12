@@ -92,6 +92,24 @@ are shown). The game's server calls it as they change (calling it with the
 same counts again costs little) */
 void p2p_set_game_player_counts(int count, int maximum);
 
+/* The public session identifier shared by the host and guests, registered
+by XNet. NULL when the session ends. */
+struct XNKID;
+void p2p_discord_set_session(const struct XNKID *id);
+
+/* what Discord shows of the game played (port/linux/game/discord_presence.c):
+its two lines (UTF-8 of whole characters, shorter than P2P_PRESENCE_TEXT_SIZE;
+empty: none), its players and the most it takes (0, 0: none), and its timer:
+the seconds it has run, or with counting_down the seconds left (-1: none).
+Called about once a second; a timer a few seconds from the one shown is not
+sent again */
+enum
+{
+	P2P_PRESENCE_TEXT_SIZE = 128,
+};
+void p2p_set_presence(const char *details, const char *state, int show_server, int player_count,
+	int maximum_player_count, long timer_seconds, int counting_down);
+
 /* ---- the server browser's public games (p2p_lobby.c) */
 
 /* whether the game this machine hosts for the internet (not LAN) is listed
@@ -344,8 +362,16 @@ void p2p_hardware_id_sanitize(char *destination, int size, const char *source);
 
 /* the real address (network byte order) of the internet play peer of this
 virtual address (network byte order): where its packets come from; 0 if
-it is no peer's */
+it is no peer's. A peer reached over IPv6 has a stand-in in 240.0.0.0/4
+(reserved, no machine's) from its /64, the same for every address in it */
 unsigned long p2p_peer_endpoint_address(unsigned long virtual_address);
+/* the same as text, whole (an IPv4 address, or an IPv6 peer's /64:
+"2001:db8:1:2::/64"), for the host's own files; nonzero if it is a peer's */
+int p2p_peer_endpoint_text(unsigned long virtual_address, char *text, int size);
+/* an IPv6 address or /64 as a person may write it in the host's files
+(length bytes of text: "2001:DB8:B:0::/64", "2001:db8:b::1"), as
+p2p_peer_endpoint_text writes its /64, into normal; 0 if it is none */
+int p2p_address_text_normal(const char *text, int length, char *normal, int size);
 
 /* ---- map sharing between the players of a game (port/linux/game/map_share.c)
 

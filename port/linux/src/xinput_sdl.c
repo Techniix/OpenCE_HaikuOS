@@ -41,7 +41,8 @@ drive the controller.
 #include "sdl_platform.h"
 #include "port_config.h"
 #include "touch_input.h"
-/* port/linux/game/network_aim_assist.c */
+#include "dualsense.h"
+/* port/linux/game/network_host_policy.c */
 extern unsigned char network_aim_assist_block_mouse(void);
 #include "halo_keyboard.h"
 #include "keyboard_prompts.h"
@@ -293,6 +294,30 @@ int halo_chat_touch_layout(void)
 	used = touch_aimed_ms != 0;
 	pthread_mutex_unlock(&mouse_lock);
 	return used;
+#else
+	return FALSE;
+#endif
+}
+
+int halo_chat_system_keyboard(int show)
+{
+#ifdef HALO_ANDROID
+	/* (with a controller and no touch controls, Android's keyboard would not
+	come up: the chat's own keyboard, which the controller drives) */
+	if (show && !touch_input_screen_buttons())
+		return FALSE;
+	platform_screen_keyboard(show != 0, FALSE);
+	return show != 0;
+#else
+	(void)show;
+	return FALSE;
+#endif
+}
+
+int halo_chat_system_keyboard_lost(void)
+{
+#ifdef HALO_ANDROID
+	return platform_screen_keyboard_lost();
 #else
 	return FALSE;
 #endif
@@ -1801,6 +1826,10 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 		touch_input_rumble(feedback->Rumble.wLeftMotorSpeed, feedback->Rumble.wRightMotorSpeed);
 #endif
 	count = sdl_gamepads(gamepads);
+	/* (a DualSense's adaptive triggers: which pad this port has, and the
+	motors, after which the triggers are sent again: dualsense.c) */
+	dualsense_port(port, port_gamepad(gamepads, count, port), feedback->Rumble.wLeftMotorSpeed,
+		feedback->Rumble.wRightMotorSpeed);
 	if (port_gamepad(gamepads, count, port))
 	{
 		/* the game refreshes the motors every frame; rumble a little longer

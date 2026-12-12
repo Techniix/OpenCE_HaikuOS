@@ -444,6 +444,7 @@ symbols in this file:
 
 /* ---------- headers */
 
+#include "custom_edition_menu.h" /* port: CE-owned widget and session boundaries */
 #include "cseries.h"
 #include "game_modes.h" /* port: port/linux/game/game_modes.c */
 #include "bungie_net/common/message_header.h"
@@ -742,6 +743,9 @@ static void network_game_server_start_late_joiner(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *machine);
 static void network_game_server_hold_map_fetcher_players(
+	struct network_game_server *server);
+/* port: the gametype's auto team balance, a player at a time */
+static boolean network_game_server_balance_teams_step(
 	struct network_game_server *server);
 static void network_game_server_restore_held_players(
 	struct network_game_server *server);
@@ -1439,6 +1443,8 @@ void network_game_server_dispose(
 
 	/* port: this server's MCC validation, pending map and restarts end with it */
 	mcc_ui_network_server_dispose(server);
+	/* port: CE pause-menu requests must not outlive their server. */
+	custom_edition_menu_server_dispose(server);
 
 	/* port: a won co-op round's next level belongs to this server alone */
 	network_game_server_cooperative_next_map[0] = 0;
@@ -2036,6 +2042,16 @@ boolean network_game_server_start_network_game(
 		A machine still downloading the map is left out of this start, and so
 		are its players: they spawn when it joins, not while it is downloading. */
 		network_game_server_hold_map_fetcher_players(server);
+		/* port: with players held, the players who start are evened as the
+		lobby's are: the held could be most of one team, leaving it almost
+		empty. The held join the smaller team when they come
+		(network_game_server_add_player_to_game). */
+		if (network_game_server_held_player_count > 0)
+		{
+			while (network_game_server_balance_teams_step(server))
+			{
+			}
+		}
 		if (network_game_server_send_game_settings_to_all_machines(server, &server->game, sizeof(server->game)) &&
 			((message = create_network_game_message(
 				_message_server_begin_game,
@@ -2075,6 +2091,9 @@ boolean network_game_server_start_network_game(
 			else
 				network_event("signalling client machines to begin loading for network game (some machines missed it)");
 			server->sent_start_game_message = TRUE;
+			/* port: a dedicated server logs each machine's loading time */
+			if (halo_server_mode())
+				server_director_loading_started();
 			mcc_load_network_start(&server->game); /* port: bind MCC progress before loading */
 			csmemcpy(network_game_server_start_players, server->game.players,
 				sizeof(network_game_server_start_players));
@@ -2537,6 +2556,9 @@ void network_game_server_all_machines_have_loaded(
 	long client_machine_index;
 
 	network_event("all machines have successfully loaded");
+	/* port: and the time a dedicated server's machines took */
+	if (halo_server_mode())
+		server_director_machines_loaded();
 	mcc_load_network_disconnect(); /* port: the MCC conversion wait is over */
 
 	server->state = _network_game_server_state_ingame;
@@ -2618,6 +2640,10 @@ void network_game_server_client_machine_game_loading_complete(
 	{
 		network_event("still waiting for machines to finish loading (%ld left)", loading_machine_count);
 	}
+	/* port: a dedicated server logs each machine's loading time */
+	if (halo_server_mode())
+		server_director_machine_loaded(machine->machine_index,
+			network_game_server_client_machine_is_local(server, machine), loading_machine_count);
 
 	if (all_machines_loaded == TRUE)
 		network_game_server_all_machines_have_loaded(server);
@@ -3146,6 +3172,36 @@ static void network_game_server_hold_map_fetcher_players(
 			network_event("holding a player on machine #%d until the map is downloaded",
 				player.machine_index);
 	}
+}
+
+/* port: the gametype's auto team balance (game_variant_options): with the
+teams more than a player apart, the bigger team's last player is moved to
+the other. TRUE if one was moved. */
+static boolean network_game_server_balance_teams_step(
+	struct network_game_server *server)
+{
+	short count[2] = { 0, 0 };
+	long last[2] = { NONE, NONE };
+	short bigger;
+	long index;
+
+	if (!server->game.variant.universal_variant.teams || !server->game.variant_options.auto_team_balance)
+		return FALSE;
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
+	{
+		struct network_player *player = &server->game.players[index];
+
+		if (network_player_is_valid(player) && VALID_INDEX(player->team_index, 2))
+		{
+			count[player->team_index]++;
+			last[player->team_index] = index;
+		}
+	}
+	if (ABS(count[0] - count[1]) <= 1)
+		return FALSE;
+	bigger = count[0] > count[1] ? 0 : 1;
+	server->game.players[last[bigger]].team_index = 1 - bigger;
+	return TRUE;
 }
 
 static void network_game_server_restore_held_players(
@@ -4330,6 +4386,15 @@ static void network_game_server_dump(
 	return;
 }
 
+/* port: the host's game starts at once, with no lobby countdown (a game set
+up from the pause menu: ui_widget.c, network_game_reset_to_pregame_ui) */
+void network_game_server_start_now(
+	struct network_game_server *server)
+{
+	network_game_server_update_countdown(server,
+		_network_game_server_countdown_event_start_immediately);
+}
+
 void network_game_server_update_countdown(
 	struct network_game_server *server,
 	short countdown_event)
@@ -5373,34 +5438,10 @@ static boolean network_game_server_idle_pregame_tasks(
 	{
 		long itr;
 
-		/* port: the gametype's auto team balance (game_variant_options):
-		the lobby's teams kept within a player of each other, the bigger
-		team's last player moved */
-		if (server->game.variant.universal_variant.teams && server->game.variant_options.auto_team_balance)
-		{
-			for (;;)
-			{
-				short count[2] = { 0, 0 };
-				long last[2] = { NONE, NONE };
-				short bigger;
-
-				for (itr = 0; itr < MAXIMUM_NETWORK_PLAYER_COUNT; itr++)
-				{
-					struct network_player *player = &server->game.players[itr];
-
-					if (network_player_is_valid(player) && VALID_INDEX(player->team_index, 2))
-					{
-						count[player->team_index]++;
-						last[player->team_index] = itr;
-					}
-				}
-				if (ABS(count[0] - count[1]) <= 1)
-					break;
-				bigger = count[0] > count[1] ? 0 : 1;
-				server->game.players[last[bigger]].team_index = 1 - bigger;
-				network_game_server_send_game_data_pregame(server);
-			}
-		}
+		/* port: the gametype's auto team balance: the lobby's teams kept
+		within a player of each other */
+		while (network_game_server_balance_teams_step(server))
+			network_game_server_send_game_data_pregame(server);
 
 		/* send the lobby changes collected since the last settings update */
 		network_game_server_flush_game_data_pregame(server);
@@ -5584,6 +5625,9 @@ static boolean network_game_server_idle_pregame_tasks(
 							sizeof(ascii_name))
 							? ascii_name
 							: "<unknown name>");
+					/* port: said in a dedicated server's log */
+					if (halo_server_mode())
+						server_director_machine_load_timed_out(server->client_machines[i].machine_index);
 					removed = network_game_server_remove_client_machine_from_game(
 						server,
 						&server->client_machines[i]);
