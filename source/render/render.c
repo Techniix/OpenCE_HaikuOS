@@ -320,6 +320,7 @@ static void render_window(
 
 	profile_render_window_start(TRUE);
 	render.scene_index++;
+	render.first_person_legs_unit_index = NONE; /* port: a new view, including mirrors and split screen */
 	memset(&parameters, 0, sizeof(parameters));
 
 	render.local_player_index = local_player_index;
@@ -343,9 +344,15 @@ static void render_window(
 		render_sky();
 		first_person_weapon_render_update();
 		lights_preprocess_scene();
+		/* port: feature-owned depth maps after submission, before lighting.
+		The original Classic shadow passes remain unchanged. */
+		modern_shadows_prepare(rasterizer_target == _render_target_primary);
 		render_objects();
 		structure_render_preprocess();
+		/* port: identify world receivers without modifying model lighting. */
+		modern_shadows_environment_receivers(rasterizer_target == _render_target_primary);
 		structure_render_lightmaps();
+		modern_shadows_environment_receivers(FALSE);
 		rasterizer_lens_flares_submit_occlusion_tests();
 		render_object_shadows();
 		lights_render_diffuse();
@@ -420,6 +427,12 @@ static void render_window(
 		(display.anti_aliasing), before the HUD and menus are drawn over it */
 		if (rasterizer_target == _render_target_primary)
 		{
+			/* port: bloom on the world's highlights before drawing the HUD */
+			halo_screen_bloom(
+				rasterizer_camera->viewport_bounds.x0,
+				rasterizer_camera->viewport_bounds.y0,
+				rasterizer_camera->viewport_bounds.x1,
+				rasterizer_camera->viewport_bounds.y1);
 			halo_screen_tone_map(
 				rasterizer_camera->viewport_bounds.x0,
 				rasterizer_camera->viewport_bounds.y0,

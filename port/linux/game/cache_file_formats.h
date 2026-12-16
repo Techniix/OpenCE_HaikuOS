@@ -42,6 +42,9 @@ does at 0x803A6000: 0x40440000, above a 0x440000-byte game state at
 examined puts its structure BSPs at the top of that room. */
 #define CUSTOM_EDITION_TAG_CACHE_ADDRESS 0x40440000UL
 #define CUSTOM_EDITION_TAG_CACHE_BYTES 0x01700000UL
+
+/* Computed on the loaded CE weapon HUD number element (runtime_flags). */
+#define CUSTOM_EDITION_HUD_HALF_DIGIT_ADVANCE 0x0002
 /* the largest map: Halo PC's were 384 MiB, and Invader builds larger ones
 that Chimera runs. This build reads a map by its offsets, so the map need
 only fit before the sounds it decodes in the combined offset space
@@ -326,6 +329,7 @@ struct custom_edition_conversion_report
 	/* widget event handlers that ran Halo PC's own functions, made to run
 	none, and 1 when the multiplayer pause menu was made the Xbox's resume
 	and quit */
+	/* Legacy report fields; CE widget actions and children are now preserved. */
 	int32_t widget_functions_cleared;
 	int32_t pause_menu_trimmed;
 	/* the Halo PC behaviours the map relies on (enum
@@ -403,7 +407,8 @@ enum cache_file_status custom_edition_cache_convert(
 	uint8_t *tag_cache,
 	uint32_t loaded_bytes,
 	char const *map_name,
-	struct custom_edition_conversion_report *report);
+	struct custom_edition_conversion_report *report,
+	void (*progress)(int32_t done, int32_t total));
 
 /* A walk of the placements of a HUD definition (custom_edition_hud_placements_walk):
 `block_elements` gives the first of the `element_bytes`-byte elements of the

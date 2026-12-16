@@ -575,6 +575,7 @@ symbols in this file:
 #include "network_votekick.h" /* port: port/linux/game/network_votekick.c */
 #include "network_voice.h" /* port: port/linux/game/network_voice.c */
 #include "network_chat.h" /* port: port/linux/game/network_chat.c */
+#include "network_distributed.h" /* port: port/linux/game/network_distributed.c */
 /* (network_server_manager_internal.h's: the host's game record) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
 #include "objects.h"
@@ -965,20 +966,19 @@ long game_globals_get_weapon(
 long game_engine_get_team_score(
 	long team_index)
 {
-	struct data_iterator iterator;
-	struct player_datum *player;
-
-	data_iterator_new(&iterator, player_data);
-	player = (struct player_datum *)data_iterator_next(&iterator);
-	while (player)
+	/* port: read the gametype's score even when the team has no players. */
+	if (!game_engine || team_index < 0 || team_index > 1)
+		return 0;
+	switch (game_engine->type)
 	{
-		if (player->team_index == team_index)
-			return game_engine->get_player_score(iterator.datum_index, TRUE);
-
-		player = (struct player_datum *)data_iterator_next(&iterator);
+	case game_engine_ctf: return ctf_get_team_score(team_index);
+	case game_engine_slayer:
+		return infection_enabled() ? infection_team_score(team_index) : slayer_get_team_score(team_index);
+	case game_engine_oddball: return oddball_get_team_score(team_index);
+	case game_engine_king: return king_get_team_score(team_index);
+	case game_engine_race: return race_get_team_score(team_index);
+	default: return 0;
 	}
-
-	return 0;
 }
 
 real linear_to_non_linear_alpha(
@@ -1097,6 +1097,22 @@ static long game_engine_did_team_win(
 
 
 
+/* port: the ticks left of the gametype's time limit (game_variant_options),
+none below zero; Infection's round's time starts after its countdown. NONE
+without a time limit */
+static long game_engine_time_limit_ticks_left(
+	void)
+{
+	long left;
+
+	if (game_variant_options_get()->time_limit <= 0)
+		return NONE;
+	left = infection_enabled() ? infection_remaining_ticks() :
+		game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+
+	return MAX(left, 0);
+}
+
 static void game_engine_generate_title_string(
 	wchar_t *title_string,
 	long player_index)
@@ -1175,18 +1191,22 @@ static void game_engine_generate_title_string(
 	if (game_variant_options_get()->time_limit > 0 &&
 		game_engine_globals.postgame_state == game_engine_mode_active)
 	{
-		/* port: Infection's round's time starts after its countdown */
-		long left = infection_enabled() ? infection_remaining_ticks() :
-			game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+		long left = game_engine_time_limit_ticks_left();
 		wchar_t time_string[32];
+		wchar_t *remaining_string;
 
-		ticks_to_unicode_time_string(MAX(left, 0), NUMBEROF(time_string), time_string);
+		ticks_to_unicode_time_string(left, NUMBEROF(time_string), time_string);
+		/* the tag's " Remaining" (its leading space is part of it) */
+		string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
+		remaining_string = string_list_index != NONE ?
+			unicode_string_list_get_string(string_list_index, 189) : L"";
 		if (secondary_string[0] && secondary_string != time_left_string)
 		{
-			usnprintf(time_left_string, NUMBEROF(time_left_string), L"%s, %s left", secondary_string, time_string);
+			usnprintf(time_left_string, NUMBEROF(time_left_string), L"%s, %s%s", secondary_string, time_string,
+				remaining_string);
 		}
 		else
-			usnprintf(time_left_string, NUMBEROF(time_left_string), L"%s left", time_string);
+			usnprintf(time_left_string, NUMBEROF(time_left_string), L"%s%s", time_string, remaining_string);
 		time_left_string[NUMBEROF(time_left_string) - 1] = 0;
 		secondary_string = time_left_string;
 	}
@@ -2096,6 +2116,7 @@ static void game_engine_rasterize_scoreboard(
 	short top;
 	wchar_t *column_name;
 	wchar_t *score_name;
+	wchar_t *ping_name;
 	/* port: the pointer (1: picking; -1: none on this platform), where it
 	is in the drawing's coordinates, and whether its click was taken */
 	struct halo_ui_pointer pointer;
@@ -2292,12 +2313,13 @@ static void game_engine_rasterize_scoreboard(
 	string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
 	column_name = string_list_index != NONE && !campaign ? unicode_string_list_get_string(string_list_index, 0x43) : L"";
 	score_name = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x44) : L"";
+	ping_name = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 191) : L"";
 	score_string[0] = 0;
 	if (!campaign)
 		game_engine->format_score_name(score_string);
 	/* port: bounded (the map's column names) */
 	usnprintf(row_string, NUMBEROF(row_string), L"\t%s\t%s\t%s\t%s", column_name, score_name, score_string,
-		network ? L"Ping" : L"");
+		network ? ping_name : L"");
 	row_string[NUMBEROF(row_string) - 1] = 0;
 	{
 		long column;
@@ -3588,6 +3610,7 @@ static boolean game_engine_force_team_spawns(
 
 	if (!game_engine_running() ||
 		!game_engine_has_teams() ||
+		forge_sidecar_uses_team_starts() || /* port: Forge starts already specify their teams and game types */
 		game_engine_get_type() == game_engine_ctf ||
 		!game_variant_options_get()->force_team_spawns ||
 		(player->team_index != _team_red && player->team_index != _team_blue))
@@ -3622,7 +3645,8 @@ static real default_starting_location_rate_function(
 	real rating = 1.0f;
 
 	if (game_engine_running() &&
-		(game_engine_test_flag(0) || game_engine_force_team_spawns(player_index)) &&
+		(game_engine_test_flag(0) || forge_sidecar_uses_team_starts() || /* port: honour authored teams */
+			game_engine_force_team_spawns(player_index)) &&
 		player->team_index != starting_location->team_index)
 	{
 		rating = 0.0f;
@@ -4530,6 +4554,9 @@ static void game_engine_update_teleporter(
 		return;
 
 	unit = unit_get(player->unit_index);
+	/* port: guard against out-of-range teleporter_index in single player or after live edits */
+	if (player->teleporter_index < 0 || player->teleporter_index >= scenario->netgame_flags.count)
+		player->teleporter_index = NONE;
 	if (player->teleporter_index != NONE)
 	{
 		struct scenario_netgame_flag *previous_flag = TAG_BLOCK_GET_ELEMENT(
@@ -4928,6 +4955,75 @@ static void game_engine_update_vehicle_respawn(
 	}
 }
 
+/* port: Halo PC's countdown of a time limit's end, as display.time_remaining
+says (on by default; the Xbox game had no time limit). Each local player's
+HUD messages get a line when twenty, fifteen and ten minutes are left, at
+each whole minute from five down to one, and with thirty seconds left, then at each whole second from
+GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
+time string and multiplayer_game_text's " Remaining" (189), as the
+scoreboard's title has (as Custom Edition and MCC show them). Every machine
+counts from the game time it has, so the host sends nothing for it. A game
+joined or a setting turned on during the countdown starts at the next line
+due */
+enum
+{
+	GAME_ENGINE_TIME_REMAINING_SECONDS = 5
+};
+
+static boolean game_engine_time_remaining_shown_at(
+	long second)
+{
+	return (second >= 1 && second <= GAME_ENGINE_TIME_REMAINING_SECONDS) ||
+		second == 30 || (second >= 60 && second <= 5 * 60 && second % 60 == 0) ||
+		second == 10 * 60 || second == 15 * 60 || second == 20 * 60;
+}
+
+static long game_engine_time_remaining_second = NONE;
+
+static void game_engine_update_time_remaining(
+	void)
+{
+	long left = game_engine_time_limit_ticks_left();
+	long second;
+
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active)
+	{
+		game_engine_time_remaining_second = NONE;
+		return;
+	}
+
+	/* (the seconds left, rounded up: the line for five is due when five
+	seconds are left to the tick) */
+	second = (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+	/* (NONE, the first second seen, below every second: only noted) */
+	if (second < game_engine_time_remaining_second &&
+		game_engine_time_remaining_shown_at(second) &&
+		config_boolean("display.time_remaining"))
+	{
+		wchar_t time_string[32];
+		wchar_t message[64];
+		long string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
+		wchar_t *remaining_string = string_list_index != NONE ?
+			unicode_string_list_get_string(string_list_index, 189) : L"";
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		ticks_to_unicode_time_string(second * TICKS_PER_SECOND, NUMBEROF(time_string), time_string);
+		usnprintf(message, NUMBEROF(message), L"%s%s", time_string, remaining_string);
+		message[NUMBEROF(message) - 1] = 0;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->local_player_index != NONE)
+				hud_print_message(player->local_player_index, message);
+		}
+	}
+	game_engine_time_remaining_second = second;
+
+	return;
+}
+
 void game_engine_update(
 	void)
 {
@@ -4959,6 +5055,8 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+		/* port: the last seconds of a time limit (display.time_remaining) */
+		game_engine_update_time_remaining();
 
 		switch (game_engine_globals.postgame_state)
 		{
@@ -5042,6 +5140,19 @@ void game_engine_update(
 			break;
 		}
 	}
+	/* port: single-player teleporters and queued sounds */
+	else if (global_scenario_try_and_get() && !main_menu_is_active())
+	{
+		struct data_iterator player_iterator;
+
+		game_engine_update_multiplayer_sound();
+		data_iterator_new(&player_iterator, player_data);
+		while (data_iterator_next(&player_iterator))
+			game_engine_update_teleporter(player_iterator.datum_index);
+	}
+
+	/* port: read-only Forge sidecar runtime playback */
+	forge_sidecar_tick();
 
 	return;
 }
@@ -5099,6 +5210,7 @@ void game_engine_player_killed(
 	boolean friendly_fire)
 {
 	struct player_datum *dead_player = player_get(dead_player_index);
+	boolean switch_death;
 	boolean player_kill;
 	boolean same_player;
 	boolean valid_players;
@@ -5115,8 +5227,8 @@ void game_engine_player_killed(
 	/* port: the death of an MCC team change is no one's kill (mcc_ui_teams.c) */
 	mcc_ui_team_respawn_death(&killing_player_index, &killing_object_index, dead_player_index, &friendly_fire);
 	/* port: and a dedicated server's !switch's (server_team_switch.c) */
-	server_team_switch_player_killed(&killing_player_index, &killing_object_index, dead_player_index,
-		&friendly_fire);
+	switch_death = server_team_switch_player_killed(&killing_player_index, &killing_object_index,
+		dead_player_index, &friendly_fire);
 
 	/* the distributed netcode: a client's copy of a death has the host's
 	killer (port/linux/game/network_distributed.c) */
@@ -5170,7 +5282,7 @@ void game_engine_player_killed(
 		}
 	}
 
-	if (!player_kill)
+	if (!player_kill && !switch_death)
 		dead_player->respawn_timer += global_variant.universal_variant.suicide_penalty;
 
 	/* port: a dedicated server's !switch moves the dead here, as the auto
@@ -5275,7 +5387,8 @@ void game_engine_player_killed(
 			message,
 			killing_player_index);
 	}
-	else
+	/* port: keep the HUD quit message when chat did not show the departure */
+	else if (!network_chat_shows_player_leave(dead_player))
 	{
 		struct data_iterator iterator;
 
@@ -5338,6 +5451,20 @@ void game_engine_player_killed(
 			message = (killing_player->statistics.kills_in_a_row % 5)
 				? _game_engine_message_killed_enemy
 				: _game_engine_message_ten_kills_in_a_row;
+		}
+		/* port: the host tells everyone's chat a multi-kill or kills in a
+		row, as the announcer names them (network_distributed.c) */
+		if (message == _game_engine_message_double_kill || message == _game_engine_message_triple_kill ||
+			message == _game_engine_message_multi_kill)
+		{
+			distributed_announce_multiple_kills(killing_player_index,
+				killing_player->statistics.multiple_kills);
+		}
+		else if (message == _game_engine_message_five_kills_in_row ||
+			message == _game_engine_message_ten_kills_in_a_row)
+		{
+			distributed_announce_kills_in_a_row(killing_player_index,
+				killing_player->statistics.kills_in_a_row);
 		}
 
 		game_show_score_extended(
@@ -5725,6 +5852,65 @@ void game_engine_playlist_next(
 	return;
 }
 
+/* port: whether a team game ends as soon as only one team's players are in
+it, the Xbox game's rule: a dedicated server's server.one_team_ends_game (off
+by default), a player's host's network.one_team_ends_game (on) */
+static boolean game_engine_one_team_ends_game(
+	void)
+{
+	return halo_server_mode() ?
+		config_boolean("server.one_team_ends_game") :
+		config_boolean("network.one_team_ends_game");
+}
+
+/* port: whether players of more than one team are in the game, living, dead
+or out of lives (game_engine_one_team_ends_game) */
+static boolean game_engine_multiple_teams_playing(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long team_index = NONE;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->quit_out_of_game)
+			continue;
+		if (team_index != NONE && player->team_index != team_index)
+			return TRUE;
+		team_index = player->team_index;
+	}
+
+	return FALSE;
+}
+
+/* (defined below) */
+static boolean game_engine_player_is_odd_man_out(long player_index);
+
+/* port: whether any player in the game can still play: living, or waiting
+to respawn with lives left (multiple_teams_alive's test) */
+static boolean game_engine_any_player_alive(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!player->quit_out_of_game &&
+			(player->unit_index != NONE ||
+				(!game_engine_player_is_odd_man_out(iterator.datum_index) &&
+					!game_engine_player_is_out_of_lives(iterator.datum_index))))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 boolean game_engine_should_end_game(
 	void)
 {
@@ -5733,8 +5919,17 @@ boolean game_engine_should_end_game(
 	/* port: Infection's round ends by its own rules (infection.c) */
 	if (infection_enabled())
 		return FALSE;
-	if (game_engine && !multiple_teams_alive())
+	/* port: without the rule (game_engine_one_team_ends_game), a game only
+	one team's players are in goes on: the others still loading as it
+	started, or gone. One whose other team is out of lives still ends, and
+	so does one where no player can play any more (the only team out of
+	lives) */
+	if (game_engine && !multiple_teams_alive() &&
+		(game_engine_one_team_ends_game() || game_engine_multiple_teams_playing() ||
+			!game_engine_any_player_alive()))
+	{
 		should_end_game = TRUE;
+	}
 	/* port: the gametype's time limit (game_variant_options) */
 	if (game_engine && game_variant_options_get()->time_limit > 0 &&
 		game_time_get() >= game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND)
@@ -7684,6 +7879,21 @@ void game_engine_player_added(
 	return;
 }
 
+/* port: a player who changed team starts their game score again: the game type's own
+per-player reset (slayer's and oddball's score, king's hill state, race's laps) without
+game_engine_player_added's team assignment */
+void game_engine_player_reset_score(
+	long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+
+	csmemset(&player->statistics.multiplayer_statistics, 0, sizeof(player->statistics.multiplayer_statistics));
+	if (game_engine && game_engine->player_added)
+		game_engine->player_added(player_index);
+
+	return;
+}
+
 real game_engine_get_distance_rating_for_spawn(
 	long player_index,
 	real_point3d const *position)
@@ -9089,6 +9299,9 @@ static void game_engine_update_item_spawn(
 				&scenario->netgame_equipment,
 				equipment_index,
 				struct scenario_netgame_equipment);
+		/* port: a deleted Forge pickup has no item to choose on this or later spawn ticks */
+		if (forge_sidecar_should_skip_netgame_equipment_spawn(equipment_index))
+			continue;
 		if (match_game_type(
 			game_engine_get_type(),
 			NUMBEROF(equipment->game_type),
@@ -9522,7 +9735,7 @@ void game_engine_client_respawn_countdown(
 		return;
 	player = player_get(player_index);
 	if (player->quit_out_of_game == TRUE ||
-		player->statistics.deaths == 0 ||
+		(player->statistics.deaths == 0 && player->dead_unit_index == NONE) ||
 		player->respawn_timer <= 1 ||
 		game_engine_player_is_out_of_lives(player_index) ||
 		game_engine_player_is_odd_man_out(player_index) ||
@@ -9556,7 +9769,8 @@ boolean game_engine_should_spawn_player(
 		{
 			should_spawn = FALSE;
 		}
-		else if (player->statistics.deaths == 0)
+		/* port: a team switch can leave a dead unit without adding a death to the player's score */
+		else if (player->statistics.deaths == 0 && player->dead_unit_index == NONE)
 		{
 			should_spawn = TRUE;
 		}

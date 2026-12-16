@@ -69,6 +69,7 @@ const struct server_rule_definition server_rule_definitions[] =
 	RULE_BOOLEAN("invisible", NULL, "universal", ALL, "Players are always camouflaged"),
 	RULE_BOOLEAN("generic_equipment", NULL, "universal", ALL, "Every map starts players with the same weapons"),
 	RULE_BOOLEAN("vehicle_riding", "riding", "universal", ALL, "Players standing on a vehicle are carried by it"),
+	RULE_BOOLEAN("enemy_vehicle_entry", NULL, "universal", ALL, "Enter empty seats in vehicles occupied by opponents"),
 	RULE_CHOICE("weapon_set", "weapons", "universal", ALL, weapon_set_words, "The weapons on the map"),
 	RULE_CHOICE("vehicle_set", "vehicles", "universal", ALL, vehicle_set_words, "The vehicles on the map"),
 	RULE_CHOICE("goal_radar", NULL, "universal", ALL, goal_radar_words,
@@ -122,6 +123,12 @@ const struct server_rule_definition server_rule_definitions[] =
 	RULE_INTEGER("race_type", NULL, "race", _server_engine_race, 0, 2, "The kind of race"),
 	RULE_INTEGER("team_scoring", NULL, "race", _server_engine_race, 0, 2, "How a team's laps are counted"),
 };
+
+/* a co-op entry's one rule (not a gametype's, so not in the table above) */
+static const char *const coop_difficulty_words[] = { "easy", "normal", "hard", "impossible", NULL };
+const struct server_rule_definition server_coop_difficulty_rule =
+	RULE_CHOICE("difficulty", NULL, "coop", ALL, coop_difficulty_words,
+		"The co-op level's difficulty, in place of server.coop_difficulty");
 
 int server_rule_definition_count(void)
 {
@@ -472,7 +479,9 @@ int server_rotation_parse_entry(const char *text, int length, struct server_entr
 			value_length = strlen(value_text);
 			while (value_length && is_space(value_text[value_length - 1]))
 				value_text[--value_length] = 0;
-			definition = server_rule_find(rule);
+			/* (a co-op entry's difficulty: in place of server.coop_difficulty) */
+			definition = !strcmp(entry->gametype, "coop") && text_equal_case(rule, server_coop_difficulty_rule.key) ?
+				&server_coop_difficulty_rule : server_rule_find(rule);
 			if (!definition)
 			{
 				snprintf(entry->rejected, sizeof(entry->rejected), "no rule is named \"%s\"", rule);

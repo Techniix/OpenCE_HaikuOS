@@ -30,6 +30,8 @@ enum
 	_game_variant_generic_starting_equipment_bit,
 	/* port: players standing on a vehicle are carried by it (the gametype's VEHICLE RIDING: vehicle_riding.c) */
 	_game_variant_vehicle_riding_bit,
+	/* port: players can enter a vehicle occupied by an opponent */
+	_game_variant_enemy_vehicle_entry_bit,
 };
 
 enum game_engine_type
@@ -457,6 +459,15 @@ void game_engine_state_message(
 void game_engine_player_depower_active_camo(
 	long player_index);
 
+/* port: a change of team from the pause menu resets the player's gametype score */
+void game_engine_player_reset_score(long player_index);
+
+/* port: each gametype owns its team scores. */
+long ctf_get_team_score(long team_index);
+long slayer_get_team_score(long team_index);
+long oddball_get_team_score(long team_index);
+long king_get_team_score(long team_index);
+long race_get_team_score(long team_index);
 long game_engine_get_team_score(
 	long team_index);
 

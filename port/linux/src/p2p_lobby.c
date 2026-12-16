@@ -40,7 +40,9 @@ one deletes or keeps is no authority, so
   left it, and a live one only within LIVE_WINDOW, so an old listing
   published again by someone else does not list a game long gone), takes
   a host's closing listing (a tombstone) as its end, and ignores an
-  emptied slot (a wipe is not a delete).
+  emptied slot (a wipe is not a delete);
+- on Refresh, a browser drops a game not heard within REFRESH_WAIT of its
+  query going out, unless a master server lists it.
 A host that stops publishes a tombstone, then clears its slot. Going private
 makes a new invite (p2p.c), so a listing seen before lets no one in.
 
@@ -112,6 +114,9 @@ enum
 	TRIGGER_INTERVAL = 5000,
 	QUERY_JITTER = 2000,
 	GAME_EXPIRY = 90000,
+	/* (a host asked publishes within QUERY_JITTER, or TRIGGER_INTERVAL after
+	its last publish) */
+	REFRESH_WAIT = TRIGGER_INTERVAL + QUERY_JITTER,
 	PROBE_REFRESH = 120000,
 	PROBE_HOLD = 1000,
 	TOMBSTONE_TIME = 600000,
@@ -205,6 +210,7 @@ static struct
 	int engine_type;
 	int kind;
 	int flags;
+	unsigned int version;
 	int player_count, maximum_player_count;
 	/* the counts the last publish was made with (a change publishes again) */
 	int published_player_count, published_maximum_player_count;
@@ -233,6 +239,9 @@ static struct
 	PROBE_HOLD from it for the queue) */
 	unsigned long browse_time;
 	int query_wanted;
+	int refresh_wanted;
+	/* when Refresh's query went out; 0 while no wait runs */
+	unsigned long refresh_time;
 	struct queued queue[MAXIMUM_QUEUED];
 	int queue_count;
 	struct game games[MAXIMUM_GAMES];
@@ -325,23 +334,8 @@ unsigned int network_version_advertised(int mcc)
 	if (chosen > 0 && chosen <= 0xFFFF && HALO_PORT_NETWORK_VERSION_PLAYS(chosen, 0))
 		version = (unsigned int)chosen;
 	if (mcc && !HALO_PORT_NETWORK_VERSION_PLAYS(version, 1))
-		version = HALO_PORT_NETWORK_VERSION;
+		version = HALO_PORT_NETWORK_VERSION_OLDEST_MCC;
 	return version;
-}
-
-/* whether a map is an MCC map's level: "mcc_maps", then a separator, in
-either case (as port/linux/game/mcc_cache.c's mcc_level_name has it) */
-static int listing_mcc_map(const char *map)
-{
-	static const char prefix[] = "mcc_maps";
-	size_t index;
-
-	for (index = 0; index < sizeof(prefix) - 1; index++)
-	{
-		if ((map[index] >= 'A' && map[index] <= 'Z' ? map[index] + 'a' - 'A' : map[index]) != prefix[index])
-			return 0;
-	}
-	return map[index] == '\\' || map[index] == '/';
 }
 
 /* the listing of the game hosted, signed: flags (_listing_closed for a
@@ -350,8 +344,8 @@ static int listing_make_token(unsigned char *bytes, int flags, const unsigned ch
 {
 	unsigned char *signed_part = bytes;
 	unsigned char data[sizeof(signature_label) - 1 + MAXIMUM_LISTING_SIZE];
-	/* (the version advertised: network.advertise_version's) */
-	unsigned int version = network_version_advertised(listing_mcc_map(lobby.map));
+	/* The label can be a map title. The host still knows the level path. */
+	unsigned int version = lobby.version ? lobby.version : HALO_PORT_NETWORK_VERSION_ADVERTISED;
 	int size = 0;
 
 	if (lobby.has_password && !(flags & _listing_closed))
@@ -874,8 +868,12 @@ static int listing_wanted(const unsigned char *payload, int size, int retained, 
 		return 0;
 	if (!HALO_PORT_NETWORK_VERSION_PLAYS(listing.version, 0))
 	{
-		if (listing.version > HALO_PORT_NETWORK_VERSION && !(listing.flags & _listing_closed))
+		if (listing.version > HALO_PORT_NETWORK_VERSION &&
+			listing.version != 0x4635 && listing.version != 0x4636 &&
+			!(listing.flags & _listing_closed))
+		{
 			newer_heard(key_hash);
+		}
 		return 0;
 	}
 	return listing_current(&listing, retained);
@@ -884,12 +882,14 @@ static int listing_wanted(const unsigned char *payload, int size, int retained, 
 static void update_browsing(void)
 {
 	unsigned long start = p2p_now();
-	int index;
+	int index, refresh_over;
 
 	if (lobby.query_wanted)
 	{
 		lobby.query_wanted = 0;
-		p2p_signal_lobby_query();
+		/* (nothing was asked, so no game may be dropped) */
+		if (!p2p_signal_lobby_query())
+			lobby.refresh_wanted = 0;
 	}
 	/* the queue, within the budget (one at least) */
 	while (lobby.queue_count && (p2p_now() == start || !elapsed(start, VERIFY_BUDGET)))
@@ -918,10 +918,17 @@ static void update_browsing(void)
 	}
 	if (lobby.queue_count && !lobby.browsing)
 		lobby.queue_count = 0;
+	refresh_over = lobby.refresh_time && elapsed(lobby.refresh_time, REFRESH_WAIT);
 	for (index = 0; index < MAXIMUM_GAMES; index++)
 	{
-		if (lobby.games[index].used && elapsed(lobby.games[index].heard_time, GAME_EXPIRY))
+		/* (a master's game is heard on the master's round, which can take
+		longer) */
+		if (lobby.games[index].used && (elapsed(lobby.games[index].heard_time, GAME_EXPIRY) ||
+			(refresh_over && !lobby.games[index].master &&
+			(long)(lobby.games[index].heard_time - lobby.refresh_time) < 0)))
+		{
 			lobby.games[index].used = 0;
+		}
 		if (lobby.games[index].used && lobby.games[index].master && elapsed(lobby.games[index].master_time, GAME_EXPIRY))
 		{
 			lobby.games[index].master = 0;
@@ -931,6 +938,8 @@ static void update_browsing(void)
 		if (lobby.newer[index].used && elapsed(lobby.newer[index].heard_time, GAME_EXPIRY))
 			lobby.newer[index].used = 0;
 	}
+	if (refresh_over)
+		lobby.refresh_time = 0;
 	/* (the listings still waiting are shown before the probes start, which
 	then start in the order shown, unless they keep coming) */
 	if (lobby.browsing && (!lobby.queue_count || elapsed(lobby.browse_time, PROBE_HOLD)))
@@ -955,6 +964,13 @@ void p2p_lobby_probed(const unsigned char *identifier, int ping)
 				game->ping = ping;
 		}
 	}
+}
+
+void p2p_lobby_query_sent(void)
+{
+	if (lobby.refresh_wanted && (!lobby.refresh_time || elapsed(lobby.refresh_time, REFRESH_WAIT)))
+		lobby.refresh_time = p2p_now() ? p2p_now() : 1;
+	lobby.refresh_wanted = 0;
 }
 
 /* ---------- the master servers' (master_list.c, server_master.c) */
@@ -1135,7 +1151,7 @@ void p2p_set_hosting_password(const char *password)
 }
 
 void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int kind,
-	int open, int in_progress, int has_teams)
+	int open, int in_progress, int has_teams, unsigned int version)
 {
 	char new_name[P2P_LISTING_NAME_SIZE + 1];
 	char new_map[P2P_LISTING_MAP_SIZE + 1];
@@ -1150,7 +1166,8 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 	/* (only the game's server writes these: unchanged, it need not wait for
 	the lock) */
 	if (!strcmp(new_name, lobby.name) && !strcmp(new_map, lobby.map) && !strcmp(new_gametype, lobby.gametype) &&
-		engine_type == lobby.engine_type && (kind & 0xFF) == lobby.kind && flags == lobby.flags)
+		engine_type == lobby.engine_type && (kind & 0xFF) == lobby.kind && flags == lobby.flags &&
+		version == lobby.version)
 	{
 		return;
 	}
@@ -1161,6 +1178,7 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 	lobby.engine_type = engine_type;
 	lobby.kind = kind & 0xFF;
 	lobby.flags = flags;
+	lobby.version = version;
 	if (lobby.listed)
 		republish_soon(0);
 	pthread_mutex_unlock(&p2p_lock);
@@ -1197,6 +1215,7 @@ void p2p_lobby_refresh(void)
 	if (lobby.browsing)
 	{
 		lobby.query_wanted = 1;
+		lobby.refresh_wanted = 1;
 		lobby.browse_time = p2p_now();
 	}
 	/* (the pings timed again, a probe under way included; a master

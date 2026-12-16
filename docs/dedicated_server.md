@@ -120,9 +120,17 @@ One line per event, for the operator and the panel:
 
 ```
 2026-10-19T18:03:11Z INFO server: ready (tunnel 2302/udp, web 127.0.0.1:8080, listing public)
-2026-10-19T18:03:40Z INFO player: Milenko joined (slot 0, machine 1)
+2026-10-19T18:03:40Z INFO player: Player1 joined (slot 0, machine 1)
+2026-10-19T18:03:58Z INFO game: Player1 (machine 1) loaded the map in 4.2 s, the last
+2026-10-19T18:03:58Z INFO game: the machines' loading took 4.2 s (the slowest: Player1)
 2026-10-19T18:04:02Z INFO game: started: CTF on bloodgulch, 2 players
 ```
+
+As a game starts, each machine's time to load its map is said, from the
+start sent to the machines, then the whole wait and its slowest machine (the
+server itself when it took longest); a
+machine still loading 60 seconds after the first finished is left out of the
+game, with a warning.
 
 The fields are the time (UTC), the level (`INFO`, `WARN`, `ERROR`), the
 category (`server`, `lobby`, `game`, `player`, `chat`, `moderation`, `net`,
@@ -203,6 +211,7 @@ the game's console commands of those names.
 | `sv_vpn_check <address>` | moderator | Whether an IPv4 address is refused as a VPN's, and by what (`netlist`, `vpn_block.txt`, `vpn_allow.txt`) |
 | `sv_vpn_fetch` | admin | Fetches the masters' netlists now |
 | `mute <player> [<minutes>]`, `unmute <player>` | moderator | The host's mute of a player's chat and voice for everyone |
+| `sv_op <player>` (`op`), `sv_deop <player\|#number\|name>` (`deop`), `sv_ops` | admin | Makes a player an OP with a new code, a player again, and lists the OPs ("OPs", below) |
 | `sv_map <map> [<gametype>]`, `sv_map <entry>` | moderator | Plays that game (or a rotation entry, `map:gametype+rule=value`; a co-op one too), below |
 | `sv_map_next` (`sv_next`) | moderator | Ends the game without its scores and plays the rotation's next |
 | `sv_end_game` | moderator | Ends the game: its scores, then the next |
@@ -248,7 +257,8 @@ these settings, which `sv_settings` and `GET /api/settings` list:
 `server.name`, `server.max_players`, `server.min_players`,
 `server.password`, `server.public`, `server.rotation_fallback`,
 `server.lobby_seconds`, `server.postgame_seconds`, `server.empty_seconds`,
-`server.idle_minutes`, `server.team_start`, `server.team_switch`,
+`server.idle_minutes`, `server.team_start`, `server.one_team_ends_game`,
+`server.team_switch`,
 `server.team_switch_cooldown_seconds`, `server.motd`,
 `server.frame_rate`, `server.web_password`,
 `server.web_moderator_password`, `server.log_format`,
@@ -356,6 +366,52 @@ more yes than no; a vote the no votes have made lost ends at once. A vote to end
 server, not in a game's first minute, and ends it as `sv_end_game` does,
 its scores and postgame shown (`game_ended`'s reason `vote`).
 
+### OPs
+
+An OP is a player an admin trusts in the game: the Players section's **Make
+OP**, or `sv_op <player>` from the web page or its API, while a game is being
+played. Each OP has a code of their own, ten letters and digits that `sv_op`
+makes and says once, in the answer to the admin who asked (the web page
+shows it in a dialog): no notice, log or console line has it, and `sv_op`
+from the server's own console, whose lines are logged, is refused. The admin
+gives the code to the player privately. The player is an OP at once, and
+after each later join says `!op <code>` in the chat, which nobody else hears
+and no log keeps. They stay signed in across map changes. Split-screen players
+sign in separately, each with their own code, commands and chat tag. A vote
+cannot kick their machine while any of them is signed in. A wrong code is refused, and that machine's next is not heard for 5
+seconds. `sv_op` again, for an OP signed in or one who lost their code,
+gives them a new code, and the old one stops working once the new is
+saved.
+
+No vote can kick an OP: a vote against one is refused, and one running when
+the player says their code ends, even when its deciding vote comes first.
+A player kept out by a vote before saying their code is kept out as anyone.
+An OP's chat runs these commands with the moderator's role (a ban is for a
+day at most), answers them to the OP alone, and says them to nobody:
+
+| In the chat | Runs |
+| --- | --- |
+| `!kick <player>` | `kick` |
+| `!ban <player> <duration> [<reason>]` | `ban` |
+| `!mute <player> [<minutes>]`, `!unmute <player>` | `mute`, `unmute` |
+| `!next` | `sv_map_next` |
+| `!map <map> [<gametype>]`, `!map <entry>` | `sv_map` |
+
+A player who is no OP is told so, and those words are not said. An OP's
+other lines are their own, with `[OP] ` before the text (`Guven: [OP]
+hello`): heard on their channel (everyone, team or vehicle) and hidden by a
+player's scoreboard mute as anyone's. Nobody else can look the same: the
+host refuses the line of a player who is no OP and whose name has `[OP]` in
+it, or whose line starts with it, in either case.
+
+OPs are kept in `ops.txt` (in `paths.logs`, else the data root), a line of
+`<the code's SHA-256, hex><tab><name>` each, 64 at most, which `sv_reload`
+reads again. The codes themselves are kept nowhere. The list is written to a
+file readable by the server's user alone, then put in place of the old: one
+that cannot be saved leaves the old as it was. It
+is the host's alone: no machine needs a new build, and the network version
+does not change.
+
 `server.map_vote` (off by default) lets the players choose the next game:
 as the lobby opens after a game with players in it, the server offers
 `server.map_vote_choices` (4) entries of the rotation picked at random (not
@@ -384,7 +440,8 @@ part of the level) switches only once more than half of the living players
 who are not away stand in zones to the same part (`server.coop_bsp_switch`
 `majority`, the default; `anyone`: the first player in one). The others see
 "Waiting for N more players to cross"; a mission script's switch is not
-held. After a switch the zones wait `server.coop_bsp_switch_cooldown_seconds`
+held, except one back while players still stand in the volume a script
+switched it for (`port/linux/NETCODE.md`). After a switch the zones wait `server.coop_bsp_switch_cooldown_seconds`
 (15) before another, the players told when they open; each switch is told
 to everyone, logged and a `coop_bsp_switch` event names who crossed.
 
@@ -648,6 +705,7 @@ are checked in all. `/api/login` takes `POST` alone (any other method:
 | `POST /api/players/{slot}/mute` | moderator | `{"name":…,"minutes":10}` |
 | `POST /api/players/{slot}/unmute` | moderator | `{"name":…}` |
 | `POST /api/players/{slot}/tell` | moderator | `{"name":…,"text":"…"}` |
+| `POST /api/players/{slot}/op`, `/deop` | admin | `{"name":…}` ("OPs") |
 | `POST /api/say` | moderator | `{"text":"…"}` |
 | `GET /api/rotation` | viewer | `{"ok":true,"index":0,"entries":[<entry>…],"next":<entry>}` |
 | `PUT /api/rotation` | admin | `{"entries":["bloodgulch:ctf",…]}` → the rotation, or `400 rejected` with `"error":{…,"rejected":[{"index":1,"entry":"…","reason":"…"}]}` and nothing changed |
@@ -716,7 +774,7 @@ and `web_port` `server.web_port`. `capabilities` is the RCON's hello's. The rota
 the entry after the one played last (the first while none has been).
 
 A player is
-`{"slot":0,"name":"Milenko","team":0,"score":3,"kills":3,"deaths":1,"assists":0,"ping":42,"machine":1,"joined":1760899000,"muted":false}`;
+`{"slot":0,"name":"Player1","team":0,"score":3,"kills":3,"deaths":1,"assists":0,"ping":42,"machine":1,"joined":1760899000,"muted":false,"op":false}`;
 with the owner role, or `server.log_addresses`, also
 `"address":"203.0.113.5","hwid":"…"`. `team` is 0 (red), 1 (blue) or -1
 (no teams); `ping` is in milliseconds, `null` when it is not known yet.
@@ -753,16 +811,16 @@ Every frame is text holding one JSON object. The server speaks first:
 
 ```
 → {"type":"hello","protocol":1,"server":"OpenCE Server","build":"build-206","network_version":38,
-   "capabilities":["events","status","rotation","settings","bans","owner_web","ban_address","stop","event_addresses","identity","vpn","link"]}
+   "capabilities":["events","status","rotation","settings","bans","owner_web","ban_address","stop","event_addresses","identity","vpn","link","ops"]}
 ← {"type":"auth","password":"…","by":"paul"}       or {"type":"auth","token":"<session token>"}
 → {"type":"auth","ok":true,"role":"admin"}
 → {"type":"auth","ok":false,"error":{"code":"denied"}}  and the connection closes (1008)
-← {"type":"command","id":1,"line":"kick Milenko"}    or {"type":"command","id":1,"command":"say","args":["two words"]}
-→ {"type":"reply","id":1,"ok":true,"lines":["Milenko kicked by the host"]}
+← {"type":"command","id":1,"line":"kick Player1"}    or {"type":"command","id":1,"command":"say","args":["two words"]}
+→ {"type":"reply","id":1,"ok":true,"lines":["Player1 kicked by the host"]}
 → {"type":"reply","id":2,"ok":false,"lines":["…why…"]}                       (the command ran and failed)
 → {"type":"reply","id":3,"ok":false,"lines":[],"error":{"code":"busy","message":"…"}}   (not run)
 ← {"type":"subscribe","events":["player","chat","game","moderation","status","log","master"],"after":1830}
-→ {"type":"event","seq":1831,"time":1760900000123,"event":"player_joined","slot":3,"name":"Milenko",…,"replay":true}
+→ {"type":"event","seq":1831,"time":1760900000123,"event":"player_joined","slot":3,"name":"Player1",…,"replay":true}
 → {"type":"event","seq":1831,"time":…,"event":"status","status":{…the status…}}   (at the subscribe, then every 2 s)
 → {"type":"event","time":…,"event":"log","n":5120,"level":"info","cat":"game","text":"…"}   (no seq: n is its sequence)
 ← {"type":"ping"}
@@ -777,7 +835,8 @@ The `capabilities` say what the server has beyond the first release's
 (`events`, `status`, `rotation`, `settings`, `bans`): `owner_web`,
 `ban_address`, `stop`, `event_addresses` and `identity` ("Panels and
 fleets"), `vpn` (the VPN policy, `/api/vpn`, `join_refused`) and `link`
-(verified Discord accounts: `discord_*` in players, bans by `discord_id`);
+(verified Discord accounts: `discord_*` in players, bans by `discord_id`),
+`ops` (OPs: `op` in players, `/api/players/{slot}/op` and `/deop`);
 a client checks for one before it uses it. The owner's password
 signs in from the server's own machine alone ("Signing in").
 A command is a `line`, or a `command` and its `args`, which the server
@@ -800,7 +859,7 @@ event groups are `player` (`player_joined`, `player_left`, `map_share`), `chat`
 (`chat`), `game` (`lobby_opened`, `countdown`, `game_started`,
 `game_ended`, `postgame`, `score`, `kill`, `afk_kick`, `coop_bsp_switch`,
 `map_vote_started`, `map_vote_ended`), `moderation` (`kick`, `ban`,
-`unban`, `mute`, `unmute`, `speed_hack`, `join_refused`), `status` (`status`), `log`
+`unban`, `mute`, `unmute`, `op`, `deop`, `speed_hack`, `join_refused`), `status` (`status`), `log`
 (`log`, each log line as `{"n","level","cat","text"}`), `master`
 (`master`), and `server` (`server_started`, `reloaded`, `warning`,
 `drain`, `shutdown`), which every subscriber gets.
@@ -840,9 +899,9 @@ Every event has `seq` (rising, never reused while the server runs; a
 | `chat` | `channel` (`everyone`, `team`, `vehicle`), `slot, name, text` (admins only; the lines the host sends on) |
 | `kill` | `killer, victim` (slots; -1 for none), `weapon` (the killer's weapon's or the killing object's tag name, or null), `friendly_fire` |
 | `score` | `map, gametype, variant, teams, team_scores[]` (team games), `players[]` (once a second at most, on a change) |
-| `kick`, `ban`, `unban`, `mute`, `unmute` | `name, by, reason?, until?` |
+| `kick`, `ban`, `unban`, `mute`, `unmute`, `op`, `deop` | `name, by, reason?, until?` |
 | `speed_hack` | `machine, names, rate, ahead_ticks, action` (`kicked`, or `unverified`: its datagrams alone said so, and it stays) |
-| `map_share` | `machine, map, state` (`asked`, `downloading` at each tenth, `downloaded` or `failed` once for each request), `progress` (0 to 100: a percentage already) |
+| `map_share` | `machine, map, state` (`asked`, `downloading` at each tenth, `downloaded` or `failed` once for each request), `progress` (0 to 100: a percentage already). An MCC package's download (`map` is its `mcc_maps\…` level) has `downloading` when its first bytes go and at each tenth of its files' bytes sent or already on the joiner's machine, then `downloaded` once the joiner has checked and installed it; it has no `asked` or `failed` |
 | `warning` | `text` (a newer release, with `server.auto_update`) |
 | `reloaded` | `rotation_changed, rejected[]` (`{"entry","reason"}` of each entry left out) |
 | `master` | `url, listed, probe, code, message` |
@@ -890,7 +949,8 @@ a rotation that long is saved whole and read back after a restart.
   `maps/<name>.map`, else a Custom Edition map of `custom_maps`),
   `custom_maps\<name>` (a Custom Edition map; `/` is taken for `\`), or a
   level's path (`levels\test\bloodgulch\bloodgulch`). A campaign level is
-  played as co-op only: `<level>:coop`, at `server.coop_difficulty`.
+  played as co-op only: `<level>:coop`, at `server.coop_difficulty`, or
+  at its own with `+difficulty=easy` (`normal`, `hard`, `impossible`).
 - The gametype (`slayer` when there is none) is a built-in's name
   (`slayer`, `team_slayer`, `slayer_pro`, `elimination`, `phantoms`,
   `endurance`, `rockets`, `snipers`, `stalker`, `ctf`, `ironctf`,
@@ -938,6 +998,13 @@ teams instead (if it has one); it is checked when the lobby opens and
 again when its countdown would begin. With no entry left, the server
 stops with exit code 3 (2 when no rotation map is there), or plays
 `bloodgulch:slayer` with `server.rotation_fallback`.
+
+A team game goes on while only one team's players are in it: one that
+starts while the other team's players still load the map, or that they
+leave. It ends at its score or time limit, or when a team's players are
+all out of lives. `server.one_team_ends_game = true` ends it as soon as
+only one team's players are in it, as the Xbox game's does (and a game a
+player hosts, by `network.one_team_ends_game`).
 
 ## Gametype files
 
@@ -1003,7 +1070,7 @@ lists;
 | `gametypes/<name>.gametype` | Gametypes saved by a player's game (`file=<name>` in the rotation): the same `gametypes` folder |
 | `publisher.key` | The publisher key for the master servers (beside `config.toml`). On Windows, a server's `config.toml` and `publisher.key` are given an access list of their owner alone (the entries inherited for Administrators and SYSTEM taken out) |
 | `masters.txt` | The master servers (`server.masters_file`: beside `config.toml`, else beside the executable); one that names none leaves the official masters, built in: the server publishes to each, checks addresses against all their netlists and takes passes any of them signed (`docs/master_protocol.md`) |
-| `bans.txt`, `cheaters.txt`, `debug.txt` | In `paths.logs`, else the data root |
+| `bans.txt`, `cheaters.txt`, `debug.txt`, `ops.txt` | In `paths.logs`, else the data root |
 | `vpn_allow.txt`, `vpn_block.txt`, `netlist-<master key id>.bin` | Beside `bans.txt`: ranges never refused as a VPN's, ranges refused besides, and the masters' netlists held ("VPNs and linked Discord accounts") |
 | `status.json` (`server.status_file`) | The status, written every 2 seconds |
 | A password's file (`HALO_SERVER_WEB_PASSWORD_FILE`, `HALO_SERVER_WEB_OWNER_PASSWORD_FILE`, `HALO_SERVER_WEB_MODERATOR_PASSWORD_FILE`, `HALO_SERVER_WEB_VIEWER_PASSWORD_FILE`, `HALO_SERVER_PASSWORD_FILE`) | A container's secret: when the plain variable is not set, the file's first line (its CR and LF off) is the setting's value, which is then pinned as the plain variable's would be (`sv_set` and `PUT /api/settings` refuse it, `409 pinned`). Read once, at the start; a file that cannot be read is logged, and the setting is `config.toml`'s |

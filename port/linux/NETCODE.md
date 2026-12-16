@@ -27,7 +27,14 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   impulses) with the units' state, those near a client's players every
   tick and others less often; a client drives each unit with the latest
   it has, as it drives a remote player's, until it hears nothing of it for
-  two seconds (`port/linux/game/network_actors.c`).
+  two seconds (`port/linux/game/network_actors.c`). A recording's control
+  goes the same way, a vehicle's too (a cutscene's dropships, and the
+  Falcons that fly their recordings): possessed and kept active as on the
+  host, it keeps that control rather than take its driver's, and updates
+  where a cutscene's camera watches it, far from the players. The host's
+  path still places a vehicle no player drives, but its speed, its wheels'
+  turn and its seat's power, which its rotors, wheels and engine animate
+  by, are what the control makes of them.
 - **Co-op.** A network game on a campaign level with no game engine
   (Create Game's Map screen, its SINGLEPLAYER maps, over LAN and the
   internet) is co-op. Only the host runs the
@@ -90,7 +97,16 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   none of the host's players are alive, anyone's crossing does); a client
   standing on a loading zone is told it waits for the host. A player
   outside the loaded BSP and falling for two seconds is brought back beside
-  the host, else a teammate. A dead
+  the host, else a teammate. A level's scripts switch the BSP too
+  (`switch_bsp`), for whoever stands in one of their volumes, and move no
+  one else (Operation Purgepoint's x05): in the two seconds after any
+  switch, a player it left outside the new BSP, falling or standing in the
+  void, is brought at once beside a teammate in it. And with players in two
+  volumes whose scripts switch to different BSPs, a continuous script's
+  switch back waits while anyone still stands in the volume a script
+  switched it for. The switch must run in the true arm of the player-volume
+  test or the expression following its sleep_until, in the same tick. A later
+  loading-zone transition clears the hold. A dead
   player watches a living teammate (`coop_spectate.c`) and comes back
   beside one once it is safe. With everyone dead, TEAM WIPE in Co-op
   Options (`network.coop_team_wipe`) defaults to AUTO: private games revert
@@ -252,6 +268,20 @@ A client does not join a host of a version outside it: it shows a message
 box that says which of the two is newer, with both versions ("update the
 game" or "ask the host to update"), and stays in the list of games.
 
+Hosts default to version 45. They set bit 3 of the advertisement flags
+even when advertising 43 or 44 for older browsers. Only to such a host
+does a client send 45 with optional feature bits in the join version word
+(bit 14 for UTF-8 chat, bit 15 for enemy vehicle entry). A plain version
+offers neither. A host checks the version before recording the features
+for that connection. Older hosts still receive their advertised version.
+The message sizes and the MCC minimum of 44 stay the same.
+
+Enemy vehicle entry requires bit 15. While enabled, the host advertises
+45 and refuses machines without the bit. Each round starts by applying
+the dedicated server override and removing incompatible machines before
+sending settings. Late joiners are checked against those same settings.
+Disabling the rule restores the configured advertisement for the next game.
+
 A version raised for a change that the version before it still plays with
 (the wire format recorded in `network_format.txt` the same, and nothing
 either side does that the other's game needs to know) keeps
@@ -334,7 +364,7 @@ host takes a client's hits, Discord user and readiness only over its
 connection, and the host answers each machine's datagrams where they come
 from, so that a second copy of the game on one computer, on a port of its
 own, plays too; version 32 sends the host's mouse aim assist policy
-(distributed message 90, `network_aim_assist.c`), which a client must not
+(distributed message 90, `network_host_policy.c`), which a client must not
 ignore, and has a client's input say whether its player plays co-op with
 friendly fire; version 33 sends with the game's settings whether co-op's
 players hurt their AI allies (Server Setup's ALLY FRIENDLY FIRE: the host
@@ -357,7 +387,7 @@ in an Infection game the host sends its round in the game type's state
 (`struct distributed_infection_state`: each player's role and score, the
 round's phase and winner) in place of Slayer's, which each client checks whole
 before taking it. Then version 36 sends the host's shield effects (distributed
-message 91, `network_shield_effects.c`: the shield glow, its Light Show reach
+message 91, `network_host_policy.c`: the shield glow, its Light Show reach
 and the overshield effect, Server Setup's SHIELD EFFECTS), which every client
 draws in place of its player's own, so that a build that would draw its own
 cannot join. Then version 37 sends with a game's LAN advertisement (the fourth
@@ -497,6 +527,11 @@ Version 44 unifies MCC offers under Map Sharing and lets a receiver satisfy
 omitted base resources with its own validated local files. Message layouts
 are unchanged; the changed sharing agreement requires matching peers.
 
+Chat lines use UTF-8 in their existing 64-byte field starting with version 45.
+The host sets bit 3 in its chat settings when it accepts UTF-8. Until
+then a client sends ASCII. A host sends UTF-8 only to machines that
+offered it on joining. Others receive ASCII for the same channels.
+
 `port/linux/network_format.txt` records the wire format of the current
 version (`tools/network_format.py`): `test_linux_port.py` fails when the
 sources' messages, kinds, bits, structs sent whole or the sizes of their
@@ -511,7 +546,17 @@ rider ejection are put back to the host's, and what it draws of the world
 to what everyone's draws (no wireframe, debug drawing mode, environment
 left out, fog, grass or water off), as set before joining too
 (`cheats_network_client_enforce`); its camera stays the player's own
-(no flying or following camera). The host keeps its own.
+(no flying or following camera). The host keeps its own. What the map's
+scripts set of the cheats, autoaim, magnetism and rider ejection (as
+Extinction's turn rider ejection off each tick) is the host's rules, as its
+scripts set the same: a client keeps it until the next map
+(`cheats_network_client_scripts_ran`). A map downloaded from its host may
+set rider ejection too, so that a client keeps its riders in a flipped
+vehicle as the host does (Extinction's and Hugeass's set it). What any
+map's scripts leave of rider ejection, the host's too, is put back once the
+map is gone (`hs_dispose_from_old_map`): a host that kept Extinction's off
+into the maps after it kept its riders in flipped vehicles that its clients
+threw themselves out of, again each round trip.
 
 The host also finds a client whose game runs faster than time (a speed
 hack, which speeds up the machine's own clock, so that nothing on it can
@@ -552,7 +597,12 @@ added to `bans.txt` beside `debug.txt` (a line each, as in `cheaters.txt`,
 with `ip=` and `hwid=`): the host refuses a machine joining whose address or
 hardware id is in it (a line taken out unbans). Both are as the player's
 machine tells them: anyone with administrator or root access can change
-them, and players behind one address share it. The console's `kick <player
+them, and players behind one address share it. An internet play peer the
+tunnel reaches over IPv6 is known by its /64, the network its router hands
+out, in which it picks its addresses at will: `ip=2001:db8:1:2::/64`
+(`p2p_peer_endpoint_text`, as RFC 5952 writes it; a line's IPv6 address or
+/64 matches however it is written, `2001:DB8:1:2:0::/64` or an address in it), and for the votes a stand-in address in
+240.0.0.0/4 made from it (`p2p_peer_endpoint_address`). The console's `kick <player
 name>` drops a player as `ban` does (every machine told), but adds no line
 and keeps no address out: the player may join again at once. Besides
 `bans.txt`, the host keeps out a machine dropped for cheating or banned for
@@ -594,9 +644,9 @@ host (`_distributed_message_chat_up`, reliably), which takes it only from
 the client's own stream and from one of that machine's players, at most 5
 lines at once and one each 1.5 seconds after (more are dropped; a machine
 gone from the game has its count let go, so one new to its slot starts
-afresh), its text cut to 63 characters of printable ASCII but `|` (which
-the game's text drawing takes for the start of a code; it becomes `?`, on
-the host and again on each client). The host alone sends the line on
+afresh), its text checked as UTF-8 and cut to at most 63 bytes at a character
+boundary. Invalid bytes, controls and `|` (which starts a text drawing code)
+become `?`, on the host and again on each client. The host alone sends the line on
 (`_distributed_message_chat_down`, reliably, with the sender's absolute
 index and its channel, the line's flags): to every client, a team's line
 only to the machines with a player of the sender's team (to every one in a
@@ -631,9 +681,11 @@ machine's own scoreboard mute stays its own: it plays none of that
 machine's voice and shows none of its players' lines, and tells no one.
 The host's chat settings (`network.text_chat`: on, links allowed, or off),
 in every game, listed in the server browser or not, go to every client in
-`_distributed_message_chat_config` (one byte of flags), reliably, as they
-change and every 3 seconds. A client without them (from a host without the
-chat, or before they come) has the chat off. (Older builds keep the chat
+`_distributed_message_chat_config` (one byte of flags), reliably, after the
+joining client's initial object snapshot, whenever the settings change, and
+every 3 seconds. Until the settings arrive, the client blocks outgoing chat
+and shows "Waiting for host chat settings" if a player tries to chat.
+(Older builds keep the chat
 off in a public game a player hosts, whatever its host sends: they take no
 line from that host and send none, so their players there have no chat;
 the messages are unchanged, and the network version with them.) A client refuses a line the
@@ -676,7 +728,7 @@ The host's AIM ASSIST option in Player Options defaults to ALLOWED.
 BLOCK M+KB overrides optional mouse magnetism on every machine, including
 the host. Aiming with the controller or touch retains its existing behavior;
 the player's saved preference and the bullets' autoaim are unchanged.
-`network_aim_assist.c` sends the policy reliably on client ready and on
+`network_host_policy.c` sends the policy reliably on client ready and on
 change. Clients take it only from the host and default to blocked until it
 arrives. This adds distributed message 90; network version 32 requires
 matching builds so an older client cannot silently ignore the rule.
@@ -830,8 +882,16 @@ its name alone beside it, has its name given back as the map lists find it.
   download's pieces) no faster than `network.map_share_upload` (the host,
   1024 KB/s) or `network.map_seed_upload` (a player, 256 KB/s), round all
   its connections a 16 KiB block at a time, so that the game's own traffic
-  keeps the rest of the upload; `network.map_seed = false` sends none. A
-  player that has downloaded the map sends it on at once.
+  keeps the rest of the upload; `network.map_seed = false` sends none. When
+  both peers have `network.map_share_compress` enabled, each sends an additive
+  `_frame_capabilities` (`10`) frame advertising the `zlib` codec right after
+  `_frame_hello` on `MHS1` v1 connections; senders compress at most one `256 KiB`
+  piece per frame with `zlib -3` and stream it in `16 KiB` slices via
+  `_frame_block_compressed` (`11`), falling back cleanly to raw `_frame_block`
+  for incompressible pieces or unpatched V1 peers (which silently ignore unknown
+  frame types). Compressed pieces are strictly bounded on inflate before the
+  existing BLAKE2b-256 piece check. A player that has downloaded the map sends it
+  on at once.
 - **Connections.** A machine takes up to 24 connections, of which 15 others
   made (the rest are kept for its own download's), four from one address,
   eight at once that have not said hello (the oldest makes way); a
@@ -896,13 +956,26 @@ header is 12 bytes, including its checkpoint epoch.
   download prompt, then the transfer) does not hold the game's start, as a
   Custom Edition map's downloader does not: the host leaves it and its players
   out of the start (`network_game_server_hold_map_fetcher_players`) and it
-  joins the game in progress once it has the package. A machine still checking
-  its own copy does hold the start, until its admission ends: told to load
-  before then, it could not.
+  joins the game in progress once it has the package. With the gametype's auto
+  team balance on, the players who start are evened as the lobby's are, so
+  that the held, most of one team, do not leave it almost empty; the held join
+  the smaller team when they come. A machine still checking its own copy does
+  hold the start, until its admission ends: told to load before then, it could
+  not.
 - **Messages and bounds.** `MANIFEST` responses carry up to 16 file entries per
   page. The full offer has at most 168 entries, each with kind, a 128-byte path
   buffer, size and SHA-256. Exactly one map is required. `CHUNK` requests up to
   3072 bytes; the client window is 16 and the host supports four transfers.
+  When both peers have `network.map_share_compress` enabled, the joiner sends an
+  additive `CAPS` request (`MCC_SHARE_OP_CAPS = 5`, advertising the `zlib` codec)
+  after receiving the complete manifest and switches to `CHUNK_Z`
+  (`MCC_SHARE_OP_CHUNK_Z = 6`) for `64 KiB` sequential `zlib -3` blocks streamed
+  inside existing `<= 3072`-byte response frames (`4` blocks in flight).
+  Incompressible blocks fall back to uncompressed fragments with zero expansion,
+  and older hosts that ignore `CAPS` fall back automatically to uncompressed
+  `CHUNK` requests after 500 ms (leaving `HALO_PORT_NETWORK_VERSION` at 44 for
+  additive compatibility on `testing`). Inflated blocks are bounded strictly to
+  the exact expected uncompressed length before SHA-256 verification.
   Reserved fields, counts, lengths, session IDs, offsets and sender roles are
   checked. Only the sender's established reliable stream is accepted; datagrams
   and responses from other peers cannot supply content. Backpressure retries
