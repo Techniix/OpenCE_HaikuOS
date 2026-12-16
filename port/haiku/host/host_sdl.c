@@ -1019,6 +1019,57 @@ void host_sdl_gamepad_type_string(int type, char *buffer, uint32_t size)
 	copy_string(buffer, size, SDL_GetGamepadStringForType((SDL_GamepadType)type));
 }
 
+/* (the DualSense's: port/linux/src/dualsense.c. The properties are the
+host's SDL_PropertiesID, which the guest reads back with
+host_sdl_get_boolean_property and the others, as a window's) */
+uint32_t host_sdl_gamepad_properties(uint32_t gamepad)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object ? SDL_GetGamepadProperties(object) : 0;
+}
+
+int host_sdl_gamepad_connection_state(uint32_t gamepad)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object ? (int)SDL_GetGamepadConnectionState(object) : (int)SDL_JOYSTICK_CONNECTION_INVALID;
+}
+
+int host_sdl_gamepad_player_index(uint32_t gamepad)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object ? SDL_GetGamepadPlayerIndex(object) : -1;
+}
+
+int host_sdl_set_gamepad_player_index(uint32_t gamepad, int index)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object ? SDL_SetGamepadPlayerIndex(object, index) : 0;
+}
+
+int host_sdl_set_gamepad_led(uint32_t gamepad, int red, int green, int blue)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object ? SDL_SetGamepadLED(object, (Uint8)red, (Uint8)green, (Uint8)blue) : 0;
+}
+
+/* (data is the guest's: its addresses are the host's too, below 4 GB) */
+int host_sdl_send_gamepad_effect(uint32_t gamepad, const void *data, int size)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+
+	return object && data && size > 0 ? SDL_SendGamepadEffect(object, data, size) : 0;
+}
+
+int host_sdl_gl_extension_supported(const char *extension)
+{
+	return extension && SDL_GL_ExtensionSupported(extension);
+}
+
 /* ---------- virtual joysticks */
 
 uint32_t host_sdl_attach_virtual_joystick(int type, int axes, int buttons, uint32_t axis_mask, uint32_t button_mask,

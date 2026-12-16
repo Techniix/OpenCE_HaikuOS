@@ -207,6 +207,17 @@ int host_sdl_gamepad_string(unsigned int gamepad, int which, char *buffer, unsig
 /* its joystick id (0), vendor (1) or product (2) */
 unsigned int host_sdl_gamepad_number(unsigned int gamepad, int which);
 void host_sdl_gamepad_type_string(int type, char *buffer, unsigned int size);
+/* what the DualSense support (port/linux/src/dualsense.c) drives: its
+properties (the host's SDL_PropertiesID, read with host_sdl_get_*_property),
+how it is connected, its player lights, lightbar and adaptive triggers */
+unsigned int host_sdl_gamepad_properties(unsigned int gamepad);
+int host_sdl_gamepad_connection_state(unsigned int gamepad);
+int host_sdl_gamepad_player_index(unsigned int gamepad);
+int host_sdl_set_gamepad_player_index(unsigned int gamepad, int index);
+int host_sdl_set_gamepad_led(unsigned int gamepad, int red, int green, int blue);
+int host_sdl_send_gamepad_effect(unsigned int gamepad, const void *data, int size);
+/* SDL_GL_ExtensionSupported, for the current context (the calling thread's) */
+int host_sdl_gl_extension_supported(const char *extension);
 
 /* virtual joysticks */
 unsigned int host_sdl_attach_virtual_joystick(int type, int axes, int buttons, unsigned int axis_mask,

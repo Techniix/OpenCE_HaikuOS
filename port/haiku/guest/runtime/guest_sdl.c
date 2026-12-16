@@ -129,6 +129,40 @@ Uint64 SDL_GetTicksNS(void)
 	return (Uint64)host_sdl_ticks_ns();
 }
 
+/* (the performance counter is SDL_GetTicksNS's nanoseconds: the same
+clock, at its own resolution) */
+Uint64 SDL_GetPerformanceCounter(void)
+{
+	return (Uint64)host_sdl_ticks_ns();
+}
+
+Uint64 SDL_GetPerformanceFrequency(void)
+{
+	return 1000000000u;
+}
+
+/* ---------- spinlocks, in the guest: held for a few instructions (the
+DualSense's settings, dualsense.c), they need no host call */
+
+void SDL_LockSpinlock(SDL_SpinLock *lock)
+{
+	while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE))
+	{
+		while (__atomic_load_n(lock, __ATOMIC_RELAXED))
+			__builtin_ia32_pause();
+	}
+}
+
+bool SDL_TryLockSpinlock(SDL_SpinLock *lock)
+{
+	return !__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE);
+}
+
+void SDL_UnlockSpinlock(SDL_SpinLock *lock)
+{
+	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+}
+
 void SDL_Delay(Uint32 milliseconds)
 {
 	host_sdl_delay_ns((long long)milliseconds * 1000000LL);
@@ -1166,6 +1200,11 @@ SDL_FunctionPointer SDL_GL_GetProcAddress(const char *name)
 	return guest_gl_get_proc_address(name);
 }
 
+bool SDL_GL_ExtensionSupported(const char *extension)
+{
+	return host_sdl_gl_extension_supported(extension) != 0;
+}
+
 /* ---------- the open file dialog: answered by the host when it is shown
 and closed, its callback called here (on the thread that pumps the events,
 as SDL may) */
@@ -1431,6 +1470,55 @@ Uint16 SDL_GetGamepadVendor(SDL_Gamepad *gamepad)
 Uint16 SDL_GetGamepadProduct(SDL_Gamepad *gamepad)
 {
 	return (Uint16)host_sdl_gamepad_number(HANDLE_OF(gamepad), 2);
+}
+
+/* a DualSense's lights and adaptive triggers (port/linux/src/dualsense.c),
+through the host's SDL and its PS5 driver */
+SDL_PropertiesID SDL_GetGamepadProperties(SDL_Gamepad *gamepad)
+{
+	return host_sdl_gamepad_properties(HANDLE_OF(gamepad));
+}
+
+SDL_JoystickConnectionState SDL_GetGamepadConnectionState(SDL_Gamepad *gamepad)
+{
+	return (SDL_JoystickConnectionState)host_sdl_gamepad_connection_state(HANDLE_OF(gamepad));
+}
+
+int SDL_GetGamepadPlayerIndex(SDL_Gamepad *gamepad)
+{
+	return host_sdl_gamepad_player_index(HANDLE_OF(gamepad));
+}
+
+bool SDL_SetGamepadPlayerIndex(SDL_Gamepad *gamepad, int player_index)
+{
+	return host_sdl_set_gamepad_player_index(HANDLE_OF(gamepad), player_index) != 0;
+}
+
+bool SDL_SetGamepadLED(SDL_Gamepad *gamepad, Uint8 red, Uint8 green, Uint8 blue)
+{
+	return host_sdl_set_gamepad_led(HANDLE_OF(gamepad), red, green, blue) != 0;
+}
+
+bool SDL_SendGamepadEffect(SDL_Gamepad *gamepad, const void *data, int size)
+{
+	return host_sdl_send_gamepad_effect(HANDLE_OF(gamepad), data, size) != 0;
+}
+
+/* ---------- touch: Haiku's SDL has no touch devices (the mouse's own,
+SDL_MOUSE_TOUCHID, is never listed) */
+
+SDL_TouchID *SDL_GetTouchDevices(int *count)
+{
+	if (count)
+		*count = 0;
+	/* (an empty list ending in 0, which the caller frees with SDL_free) */
+	return calloc(1, sizeof(SDL_TouchID));
+}
+
+SDL_TouchDeviceType SDL_GetTouchDeviceType(SDL_TouchID touch)
+{
+	(void)touch;
+	return SDL_TOUCH_DEVICE_INVALID;
 }
 
 const char *SDL_GetGamepadStringForType(SDL_GamepadType type)
