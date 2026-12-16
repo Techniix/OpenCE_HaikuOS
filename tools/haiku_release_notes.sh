@@ -27,6 +27,11 @@ opence_url=https://github.com/OpenCommunityEdition/OpenCE
 # (the latest OpenCE commit in this build)
 opence=$(git merge-base "$commit" "$opence_ref")
 
+# (first, as OpenCE's notes have it: a dedicated server's updater reads the
+# first "Network version:" of the notes, updater.c's updater_read_release)
+network=$(git show "$commit:port/linux/include/halo_port_limits.h" |
+	sed -n 's/^#define HALO_PORT_NETWORK_VERSION \([0-9][0-9]*\)$/\1/p')
+[ -z "$network" ] || echo "Network version: $network  "
 echo "OpenCE for Haiku, build $number: OpenCE's latest changes, merged into the Haiku port and built for Haiku x86_64 (from \`$(git rev-parse --short "$commit")\`, OpenCE \`$(git rev-parse --short "$opence")\`)."
 echo
 
