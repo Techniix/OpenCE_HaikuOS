@@ -30,6 +30,7 @@ desktop build calls.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <SDL3/SDL.h>
 
@@ -139,6 +140,26 @@ Uint64 SDL_GetPerformanceCounter(void)
 Uint64 SDL_GetPerformanceFrequency(void)
 {
 	return 1000000000u;
+}
+
+/* ---------- the guest's own standard library, under SDL's names */
+
+int SDL_strcasecmp(const char *str1, const char *str2)
+{
+	return strcasecmp(str1, str2);
+}
+
+/* (the guest's environment, musl's: the host's SDL and drivers do not see
+it, so __GL_THREADED_OPTIMIZATIONS, driver_threading.c's, changes nothing
+on Haiku, whose NVIDIA OpenGL is Mesa's) */
+int SDL_setenv_unsafe(const char *name, const char *value, int overwrite)
+{
+	return setenv(name, value, overwrite);
+}
+
+int SDL_unsetenv_unsafe(const char *name)
+{
+	return unsetenv(name);
 }
 
 /* ---------- spinlocks, in the guest: held for a few instructions (the
@@ -1325,6 +1346,11 @@ bool SDL_TextInputActive(SDL_Window *window)
 bool SDL_HasScreenKeyboardSupport(void)
 {
 	return host_sdl_text_input(0, -3) != 0;
+}
+
+bool SDL_HasKeyboard(void)
+{
+	return host_sdl_text_input(0, -4) != 0;
 }
 
 /* ---------- the clipboard */

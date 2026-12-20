@@ -182,6 +182,9 @@ int host_sdl_key_from_scancode(int scancode, int modifiers, int key_event);
 /* starts the window's text input as the SDL_TextInputType given (>= 0),
 stops it (-1), tells whether it runs (-2) or whether there is a screen
 keyboard (-3) */
+/* type: start text input of that SDL_TextInputType, or -1 stop it, -2 is it
+on, -3 SDL_HasScreenKeyboardSupport, -4 SDL_HasKeyboard (window unused for
+the last two) */
 int host_sdl_text_input(unsigned int window, int type);
 
 int host_sdl_set_clipboard_text(const char *text);

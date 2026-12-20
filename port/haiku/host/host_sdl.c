@@ -856,6 +856,8 @@ int host_sdl_text_input(uint32_t window, int type)
 
 	if (type == -3)
 		return SDL_HasScreenKeyboardSupport();
+	if (type == -4)
+		return SDL_HasKeyboard();
 	if (!object)
 		return 0;
 	if (type == -2)

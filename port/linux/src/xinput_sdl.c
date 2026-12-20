@@ -73,6 +73,7 @@ extern unsigned char network_vote_pad_open(void);
 /* port/linux/game/menu_functions.c: two or more players on this machine
 (co-op, or split screen in a network game) */
 extern unsigned char pc_menu_split_players(void);
+extern unsigned char ui_widget_map_selection_active(void);
 /* port/linux/game/network_test.c: the game's time in seconds while one runs,
 else -1 */
 extern double network_test_game_seconds(void);
@@ -634,7 +635,17 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 	/* the system back key (gesture or button) backs out of menus */
 	pad->bAnalogButtons[XINPUT_GAMEPAD_B] |= analog(k[SDL_SCANCODE_AC_BACK]);
 #endif
-	pad->bAnalogButtons[XINPUT_GAMEPAD_X] |= analog(k[SDL_SCANCODE_DELETE] || k[SDL_SCANCODE_E]);
+	pad->bAnalogButtons[XINPUT_GAMEPAD_X] |= analog(k[SDL_SCANCODE_DELETE]);
+	if ((k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_E] || k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_C]) &&
+		ui_widget_map_selection_active())
+	{
+		pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] |= analog(k[SDL_SCANCODE_Q]);
+		pad->bAnalogButtons[XINPUT_GAMEPAD_BLACK] |= analog(k[SDL_SCANCODE_E]);
+		pad->bAnalogButtons[XINPUT_GAMEPAD_LEFT_TRIGGER] |= analog(k[SDL_SCANCODE_Z]);
+		pad->bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER] |= analog(k[SDL_SCANCODE_C]);
+	}
+	else
+		pad->bAnalogButtons[XINPUT_GAMEPAD_X] |= analog(k[SDL_SCANCODE_E]);
 	pad->bAnalogButtons[XINPUT_GAMEPAD_Y] |= analog(k[SDL_SCANCODE_TAB]);
 }
 
@@ -702,6 +713,9 @@ static const struct
 static int bindings[NUMBER_OF_HALO_KEYBOARD_ACTIONS][MAXIMUM_BINDINGS];
 static unsigned long bindings_read_at = (unsigned long)-1;
 static unsigned long keyboard_actions_held;
+/* (the menus) the text chat's keys held, which the menus do not read
+(halo_keyboard_menu_chat_actions) */
+static unsigned long keyboard_menu_chat_held;
 
 /* (the C library's case: SDL's string functions are not the Android
 guest's) */
@@ -903,6 +917,16 @@ static void keyboard_controls(unsigned long held, XINPUT_GAMEPAD *pad)
 unsigned long halo_keyboard_actions(short controller_index)
 {
 	return controller_index == 0 ? keyboard_actions_held : 0;
+}
+
+unsigned long halo_keyboard_menu_chat_actions(void)
+{
+	return keyboard_menu_chat_held;
+}
+
+int halo_menu_text_typing(void)
+{
+	return text_typing != FALSE;
 }
 
 int halo_push_to_talk_held(void)
@@ -1571,13 +1595,16 @@ static DWORD connected_gamepads(void)
 	DWORD mask = XDEVICE_PORT0_MASK;
 	int port;
 
-	/* the first pad shares port 0 with the keyboard (port_gamepad) */
+	/* (port zero stays open for the keyboard, but disconnected pads stop receiving XInputGetState) */
 	for (port = 0; port < PORT_COUNT; port++)
-		controller_device_update((short)port, port_gamepad(gamepads, count, port));
-	for (port = 1; port < PORT_COUNT; port++)
 	{
-		if (port_gamepad(gamepads, count, port))
+		SDL_Gamepad *gamepad = port_gamepad(gamepads, count, port);
+
+		controller_device_update((short)port, gamepad);
+		if (gamepad)
 			mask |= 1UL << port;
+		else
+			keyboard_prompt_pad((short)port, 0, FALSE);
 	}
 	return mask;
 }
@@ -1687,11 +1714,11 @@ ERROR_DEVICE_NOT_CONNECTED for an unknown port */
 DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 {
 	int port = controller_port(device);
-	SDL_Gamepad *gamepads[PORT_COUNT];
+	SDL_Gamepad *gamepads[PORT_COUNT], *gamepad;
 	int count;
 	XINPUT_GAMEPAD physical;
 	int captured;
-	unsigned long prompt_buttons;
+	unsigned char prompt_buttons = 0;
 	int prompt_index;
 
 	memset(state, 0, sizeof(*state));
@@ -1701,23 +1728,20 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	platform_pump_events();
 	split_players = pc_menu_split_players() != 0;
 	count = sdl_gamepads(gamepads);
-	controller_device_update((short)port, port_gamepad(gamepads, count, port));
+	gamepad = port_gamepad(gamepads, count, port);
+	controller_device_update((short)port, gamepad);
 	/* Keep physical remapping separate from the keyboard and touch controls. */
 	memset(&physical, 0, sizeof(physical));
-	if (port_gamepad(gamepads, count, port))
-		sdl_gamepad_state(port_gamepad(gamepads, count, port), &physical);
+	if (gamepad)
+		sdl_gamepad_state(gamepad, &physical);
 	/* Keep the opening chat press so even B can open it without immediately closing it. */
 	chat_pad_record((short)port, &physical);
 	chat_physical_pad[port] = chat_pad[port];
 	/* Observe physical input before keyboard/touch merging or remapping. */
-	prompt_buttons = physical.wButtons;
 	for (prompt_index = 0; prompt_index < 8; prompt_index++)
-		if (physical.bAnalogButtons[prompt_index] > 30) prompt_buttons |= 1UL << (16 + prompt_index);
-	keyboard_prompt_pad((short)port, prompt_buttons,
-		abs(physical.sThumbLX) > 12000 || abs(physical.sThumbLY) > 12000 ||
-		abs(physical.sThumbRX) > 12000 || abs(physical.sThumbRY) > 12000,
-		port_gamepad(gamepads, count, port) != NULL);
-	captured = controller_remap_input((short)port, &physical, port_gamepad(gamepads, count, port) != NULL);
+		if (physical.bAnalogButtons[prompt_index] > 30) prompt_buttons |= 1 << prompt_index;
+	keyboard_prompt_pad((short)port, prompt_buttons, gamepad != NULL);
+	captured = controller_remap_input((short)port, &physical, gamepad != NULL);
 	if (port == 0)
 	{
 		struct platform_input_state input;
@@ -1726,6 +1750,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		short aiming_deflection;
 
 		platform_input_read(&input, TRUE);
+#if defined(HALO_ANDROID) || defined(HALO_WEB)
 		if (input.focused)
 		{
 			unsigned int mouse = 0;
@@ -1734,6 +1759,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			if (input.mouse_dx || input.mouse_dy || input.mouse_wheel) mouse |= 0x100;
 			keyboard_prompt_keys(input.keys, sizeof(input.keys), mouse);
 		}
+#endif
 		mouse_poll(&input);
 		wheel_update();
 		keyboard_actions_held = 0;
@@ -1760,6 +1786,10 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			pthread_mutex_unlock(&mouse_lock);
 		}
 		keyboard_screenshot(held);
+		/* (the text chat's keys in the menus: a network game's lobby and its
+		carnage report, network_chat.c; not while a text field types) */
+		keyboard_menu_chat_held = input.menus && !text_typing ?
+			held & ((1UL << HALO_KEYBOARD_CHAT) | (1UL << HALO_KEYBOARD_TEAM_CHAT)) : 0;
 		if (!console_active)
 		{
 			if (input.menus)
@@ -1767,7 +1797,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			else
 				keyboard_controls(held, &state->Gamepad);
 		}
-		if (port_gamepad(gamepads, count, 0))
+		if (gamepad)
 			controller_remap_merge(&physical, &state->Gamepad);
 		test_input_gamepad(&state->Gamepad);
 		touch_input_gamepad(&state->Gamepad);
@@ -1786,7 +1816,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			pthread_mutex_unlock(&mouse_lock);
 		}
 	}
-	else if (port_gamepad(gamepads, count, port))
+	else if (gamepad)
 	{
 		state->Gamepad = physical;
 	}

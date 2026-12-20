@@ -610,7 +610,10 @@ void network_game_reset_for_next_round(
 		csmemset(&game->local_data, 0, sizeof(game->local_data));
 	}
 
-	game_time_end();
+	/* port: main_load_ui_scenario started the lobby's local scene.
+	Stopping that clock leaves a black screen behind the menus. */
+	if (halo_server_mode() || !game_time_menu_scene())
+		game_time_end();
 	return;
 }
 
@@ -845,8 +848,9 @@ boolean network_game_create_game_objects(
 	}
 	else
 	{
-		/* port: MCC refusals unwind through the network session lifecycle. */
-		if (mcc_main_network_load_failed(options.map_name))
+		/* port: leave the session after this receive callback returns */
+		if (mcc_main_network_load_failed(options.map_name) ||
+			custom_edition_load_failed(options.map_name, TRUE))
 		{
 			game->local_data.game_objects_loaded = FALSE;
 			return FALSE;
